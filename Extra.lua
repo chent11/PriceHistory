@@ -107,6 +107,18 @@ function E.Snap(house, key)
     n = tonumber(t[5]), chg = tonumber(t[6]), house = house, scanned = E.houses[house] and E.houses[house].scanned }
 end
 
+-- Item ids in the latest scan of your own house, sorted, for bulk passes. Random-suffix
+-- variants (keyed "id:bkey") are left out.
+function E.MainSnapIDs()
+  local out = {}
+  local hs = E.Active() and E.MAIN and X.snap and X.snap[E.MAIN]
+  if hs then
+    for k in pairs(hs) do if type(k) == "number" then out[#out + 1] = k end end
+    table.sort(out)
+  end
+  return out
+end
+
 -- Daily history of another house: "lows;mkt;qty;med" per day, same base/n as Data.lua.
 local function ParseDays(raw, base)
   local segs, out = {}, {}

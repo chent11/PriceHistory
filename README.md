@@ -38,7 +38,7 @@ Price data in game: "Data by Umbral Market" (https://umbralmarket.com/forever). 
 - **Crafting tab:** craft or buy: what one costs to craft from the cheapest recipe against the auction house price, today and usually, with the verdict (craft and sell, craft it for yourself, or buy it). Then each reagent's cost now and usually, reagents you could craft for less, the item that teaches the recipe and its price, other recipes for the item, and the recipes that use it.
 - **Recipe page** (enchants, which make no item): the price to charge, the reagents now and usually, the slot and the formula that teaches it.
 
-**Settings page:** data source, tooltips, docking, the auction house tab, following Auctionator's selection, the enchanting fee, scale, minimap button, chart defaults, and the archive and feed status.
+**Settings page:** data source, sharing feed prices with Auctionator, tooltips, docking, the auction house tab, following Auctionator's selection, the enchanting fee, scale, minimap button, chart defaults, and the archive and feed status.
 
 **Prices you can trust**
 - The main price is a robust price: Umbral's market value, the average of the cheapest 15% of units, or your Auctionator low with one-off listings filtered out.
@@ -66,6 +66,7 @@ Price data in game: "Data by Umbral Market" (https://umbralmarket.com/forever). 
 - Item tooltips show per-unit prices in the same size and coin style as Auctionator's lines, with the time of the data, followed by "(outdated)" once the feed's next scan should have arrived (a `/reload` loads it): the market price (with the feed, the average of the cheapest 15% of listings; with Auctionator only, the lowest buyout), the 14-day median and how far the price is from it, the cheapest few units when they sit far below the market, units listed, units sold per day, each other house's market price, and one flip (with its profit per unit) or usage hint.
 - The header shows a countdown to the next feed update and a reload button that turns gold when new data is probably waiting.
 - A long-term archive keeps Auctionator's daily prices after Auctionator prunes them. It keeps daily points for 120 days, then one point per week.
+- Optional, off by default: **Share feed prices with Auctionator** (Settings > Data) copies the feed's lowest buyout of every plain item into Auctionator's price database at login and after a reload, so Auctionator and the addons that take their prices from it have current prices without a scan. See *Sharing feed prices with Auctionator* below.
 
 ## Requirements
 
@@ -78,7 +79,7 @@ Price data in game: "Data by Umbral Market" (https://umbralmarket.com/forever). 
 **With the PriceHistory Feed app (Windows):** run `PriceHistoryFeed-Setup-<version>.exe` from the release. The app finds WoW: Forever, installs the addon, and keeps its prices current from then on. Restart the game client fully after the first install. See `app/README.md`.
 
 **By hand:**
-1. Copy `PriceHistory.toc`, `PriceHistory.lua`, `Extra.lua`, `Market.lua`, `Craft.lua`, `Raid.lua`, `Utility.lua`, `Bindings.xml` and the `UI` folder into `World of Warcraft\_forever_\Interface\AddOns\PriceHistory\` (the release's `PriceHistory-<version>.zip` holds them in that folder).
+1. Copy `PriceHistory.toc`, `PriceHistory.lua`, `Extra.lua`, `Share.lua`, `Market.lua`, `Craft.lua`, `Raid.lua`, `Utility.lua`, `Bindings.xml` and the `UI` folder into `World of Warcraft\_forever_\Interface\AddOns\PriceHistory\` (the release's `PriceHistory-<version>.zip` holds them in that folder).
 2. Optional: a feed writes `Data.lua` and `DataExtra.lua` into the addon folder: the app above (see `feed/README.md` for the formats).
 3. Restart the game client fully. WoW reads a new `.toc` file list only on a full restart; `/reload` is enough for new data afterwards.
 
@@ -143,6 +144,18 @@ The list filters are dropdowns above each list:
   - A reagent that another recipe makes for at least 5% less than it costs to buy is pointed out, with the total using it.
 - **Enchant price:** the reagents at today's prices plus your enchanting fee (10% by default; none, 5%, 15%, 20% or 25% in the settings), rounded up to whole gold over 10g and to 10s over 1g. The fee alone is the price when the customer brings the reagents.
 
+## Sharing feed prices with Auctionator
+
+Auctionator only knows the prices from your own scans, and other addons (crafting helpers, for example) read their prices from Auctionator. With **Share feed prices with Auctionator** ticked under Data in the settings, Price History copies the lowest buyout of every plain item in the feed's latest scan of your auction house into Auctionator's price database. It's off by default.
+
+- It's switched on per realm and faction, because Auctionator keeps one price database for each. Tick it only on characters that use the feed's auction house.
+- A pass runs at login, after a `/reload` (which is also when WoW reads new feed files) and when you tick the box. The settings line under the box says how many prices were copied and from which scan, or why nothing was.
+- Nothing is copied when the feed's house isn't your character's faction, when the scan is over 3 hours old, when your own Auctionator full scan is newer than the feed's scan, or while the data source is set to your Auctionator scans.
+- Auctionator keeps a copied price like a scan made today: it becomes the item's current price and today's entry in its history, mixed with your own scans of that day. There's no way to take copied prices back out; unticking the box only stops further copying.
+- Price History doesn't read the copies back. On days with copied prices its charts, lists and archive use the feed alone and leave Auctionator's entries out, so Umbral's prices never show as your own scans. A scan you make yourself on such a day is left out too.
+- Random-suffix variants ("of the Eagle") aren't copied. Auctionator's public API can't take prices, so this uses its internal `Database:SetPrice`, and an Auctionator update could break it; it then stops and the settings line says so.
+- The copied prices are Umbral Market's data on your own PC. Don't upload or pass on an Auctionator database that holds them.
+
 ## Data sources
 
 | Source | What it gives |
@@ -161,6 +174,7 @@ Umbral Market's data is free on two conditions: credit "Data by Umbral Market" w
 | --- | --- |
 | `PriceHistory.lua` | Data access, robust prices, names and search, archive and game events (no interface) |
 | `Extra.lua` | Reads `DataExtra.lua` |
+| `Share.lua` | Optional: copies the feed's lowest buyouts into Auctionator's price database |
 | `Market.lua` | Categories, liquidity, demand outlook, flips, cross-house flips, crafting and posting advice |
 | `Craft.lua` | Craft estimates: reagent costs now and usually, enchant prices and craft-or-buy verdicts |
 | `UI/` | The interface: window and hosts, lists, item page, chart, settings, auction house, tooltips, minimap button, commands, guild chat answers |

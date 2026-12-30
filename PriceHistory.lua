@@ -92,6 +92,15 @@ local function Archive(create)
   return DB.realms[k] or {}
 end
 
+-- Days on which Share.lua copied feed prices into Auctionator, per realm. Auctionator's entries
+-- for those days hold Umbral's lowest buyouts as well as your scans, so everything read from
+-- Auctionator here (the series, the archive, the Market tab's days) leaves those days out.
+-- That keeps one source per day, and keeps Umbral's prices from showing as your own scans.
+local KEEP_SHARED = 400 -- days; far longer than Auctionator keeps a day
+local function SharedDays()
+  return DB and DB.shared and DB.shared[RealmKey()] or nil
+end
+
 -- Archive encoding: "day:low[:high],day:low,..." (high omitted when equal to low)
 local function Decode(s)
   local m = {}
@@ -202,7 +211,11 @@ local function ParseAuctionator(key, out)
   local adb = AucDB()
   local item = adb and adb[key]
   if type(item) == "table" and type(item.h) == "table" then
-    for ds, hi in pairs(item.h) do put(tonumber(ds), item.l and item.l[ds] or hi, hi, item.a and item.a[ds]) end
+    local shared = SharedDays()
+    for ds, hi in pairs(item.h) do
+      local day = tonumber(ds)
+      if not (shared and shared[day]) then put(day, item.l and item.l[ds] or hi, hi, item.a and item.a[ds]) end
+    end
   end
   for day, e in pairs(m) do
     local thin = e.lo < e.hi * THIN
@@ -449,6 +462,7 @@ local function Sync(onDone)
   local i, changed = 1, 0
   local ticker
   ticker = C_Timer.NewTicker(0, function()
+    local shared = SharedDays() or {} -- read each tick: a share pass can mark today while this runs
     local stop = math.min(i + 400, #keys)
     for j = i, stop do
       local k = keys[j]
@@ -457,7 +471,7 @@ local function Sync(onDone)
         local m, dirty
         for ds, hi in pairs(v.h) do
           local day = tonumber(ds)
-          if day and day >= since then
+          if day and day >= since and not shared[day] then
             m = m or Decode(arch[k])
             local lo = math.floor(tonumber(v.l and v.l[ds] or hi) or 0)
             hi = math.floor(tonumber(hi) or 0)
@@ -506,6 +520,19 @@ ns.Search, ns.KeyFor, ns.SetSource, ns.Sync, ns.ArchiveCount = Search, KeyFor, S
 ns.IsSyncing = function() return syncing and true or false end
 ns.ClearCache = function() wipe(cache) end
 ns.RealmKey = RealmKey
+ns.SharedDays = SharedDays
+-- Share.lua calls this before it writes into Auctionator's database for that day.
+function ns.MarkShared(day)
+  if not (DB and type(day) == "number") then return end
+  local k = RealmKey()
+  local t = DB.shared[k] or {}
+  DB.shared[k] = t
+  if t[day] then return end
+  t[day] = true
+  for d in pairs(t) do if d < day - KEEP_SHARED then t[d] = nil end end
+  wipe(cache)
+  if ns.Market then ns.Market.Invalidate() end
+end
 
 -- Auctionator item selection ------------------------------------------------
 -- Selling, Buying and Shopping views fire the picked item's link; the interface decides what to do.
@@ -578,6 +605,9 @@ local function InitDB()
   if o.guildReply == false then o.guildReply = "off" end
   if o.whisperReply == nil then o.whisperReply = true end -- answer "!ph <item>" whispered to you
   if o.sayReply == nil then o.sayReply = true end         -- answer "!ph <item>" in /say, by whisper
+  -- Share feed prices with Auctionator (Share.lua): off until switched on, per realm and faction
+  o.share = o.share or {}          -- [Auctionator realm key] = true
+  DB.shared = DB.shared or {}      -- [realm key] = { [day] = true }: days Auctionator holds copied prices for
   DB.pos = DB.pos -- { point, relPoint, x, y } of the standalone window
   DB.size = DB.size -- { w, h }
 end
@@ -612,6 +642,7 @@ end
 --   LOGIN            Auctionator is set up, a few seconds after login
 --   SOURCE_CHANGED   the data source toggle changed
 --   ARCHIVE_SYNCED   (changed, total) the Auctionator archive pass finished
+--   SHARED           (copied) a pass copying feed prices into Auctionator ended (Share.lua)
 --   AH_SHOW, AH_CLOSED
 --   AUCTIONATOR_ITEM (link) an item was picked in Auctionator
 --   ITEM_INFO        item data arrived from the server (bursty; throttle it)

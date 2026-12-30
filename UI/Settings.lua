@@ -51,6 +51,29 @@ Reg("Data", 10, { kind = "button", order = 50, label = "Archive Auctionator data
     if not started then ns.Print(ns.AucDB() and "already archiving" or "Auctionator's database isn't loaded") end
     UI.RefreshDetail()
   end })
+-- Sharing with Auctionator (Share.lua): off by default, switched on per realm and faction.
+-- Share.lua is a newer .toc entry, which a running client only loads after a full restart.
+if ns.Share then
+  Reg("Data", 10, { kind = "toggle", order = 60, label = "Share feed prices with Auctionator (this realm and faction)",
+    tip = "Copies the feed's lowest buyout of every plain item into Auctionator's price database at login and after a reload. "
+      .. "Auctionator, and addons that take their prices from it, then have current prices without a scan.\n\n"
+      .. "Auctionator keeps a copied price like a scan made today, mixed with your own scans, and it can't be taken back out. "
+      .. "Price History keeps using the feed, and leaves Auctionator's entries for those days out of its own charts and archive.\n\n"
+      .. "Turn it on only on characters that use the feed's auction house. " .. UI.CREDIT_LINE .. ".",
+    get = function() return ns.Share.On() end,
+    set = function(v) ns.Share.Set(v) end })
+  Reg("Data", 10, { kind = "info", order = 70, text = function()
+    local S = ns.Share
+    if not S.On() then return "Not sharing: Auctionator only has the prices from your own scans." end
+    if S.Running() then return "Copying feed prices into Auctionator..." end
+    local r = S.Last()
+    if not r then return "Sharing is on: prices are copied at login and after a reload." end
+    local done = (r.n or 0) > 0 and string.format("%d prices scanned %s (%s) copied into Auctionator for %s  ·  %s",
+      r.n, ns.When(r.scanned), ns.Data.label or "Umbral", ns.RealmKey(), UI.CREDIT_LINE) or nil
+    if r.why then return (done and (done .. ". Stopped: ") or "Sharing is on, but nothing was copied: ") .. r.why .. "." end
+    return done or "Sharing is on, but the feed listed nothing to copy."
+  end })
+end
 
 -- Tooltips --------------------------------------------------------------------------------------
 Reg("Tooltips", 20, { kind = "toggle", order = 10, label = "Show prices in item tooltips",

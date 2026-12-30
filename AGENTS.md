@@ -19,14 +19,15 @@ Work happens on GitHub (`karred12-web/PriceHistory`), not only on this PC. Every
 
 ## Architecture
 
-Load order (`PriceHistory.toc`): `Data.lua` → `DataExtra.lua` → `Utility.lua` → `PriceHistory.lua` → `Extra.lua` → `Market.lua` → `Craft.lua` → `Raid.lua` → `UI\*.lua` (in the order the `.toc` lists them). The files share one addon table, `ns` (`local ADDON, ns = ...`). Later files read earlier exports at runtime, never at load time.
+Load order (`PriceHistory.toc`): `Data.lua` → `DataExtra.lua` → `Utility.lua` → `PriceHistory.lua` → `Extra.lua` → `Share.lua` → `Market.lua` → `Craft.lua` → `Raid.lua` → `UI\*.lua` (in the order the `.toc` lists them). The files share one addon table, `ns` (`local ADDON, ns = ...`). Later files read earlier exports at runtime, never at load time.
 
-The data layer (`PriceHistory.lua`, `Extra.lua`, `Market.lua`, `Craft.lua`) has no interface. It talks to the interface through an event bus: `ns.On(event, fn)` and `ns.Fire(event, ...)`. Events: `READY`, `LOGIN`, `SOURCE_CHANGED`, `ARCHIVE_SYNCED`, `AH_SHOW`, `AH_CLOSED`, `AUCTIONATOR_ITEM` (link) and `ITEM_INFO`.
+The data layer (`PriceHistory.lua`, `Extra.lua`, `Share.lua`, `Market.lua`, `Craft.lua`) has no interface. It talks to the interface through an event bus: `ns.On(event, fn)` and `ns.Fire(event, ...)`. Events: `READY`, `LOGIN`, `SOURCE_CHANGED`, `ARCHIVE_SYNCED`, `SHARED` (a pass copying feed prices into Auctionator ended), `AH_SHOW`, `AH_CLOSED`, `AUCTIONATOR_ITEM` (link) and `ITEM_INFO`.
 
 | File | Owns | Exports |
 | --- | --- | --- |
 | `PriceHistory.lua` | Data sources, `Series` (robust daily prices), outlier flags, names and search, Auctionator archive, saved variables, game events | `ns.Series`, `Summary`, `Median`, `Money`, `Short`, `Pct`, `AucDB`, `KeyID`, `UseFeed`, `Stamp`, `DataWhen`, `Data`, `SeedNames`, `GetDB`, `DAY0`, `Today`, `NameOf`, `IconOf`, `LinkOf`, `QualityHex`, `Learn`, `Search`, `KeyFor`, `SetSource`, `Sync`, `NextData`, `When`, `DayDate`, `On`, `Fire` |
 | `Extra.lua` | Everything read from `DataExtra.lua`: houses, snap, TSM, info, variants, hourly, recipes, professions | `ns.Extra` |
+| `Share.lua` | The optional copy of the feed's lowest buyouts into Auctionator's price database (off by default, per realm and faction): the checks before a pass, the pass spread over frames, and its result for the settings page | `ns.Share` |
 | `Market.lua` | Category, liquidity, demand outlook, flips, cross-house flips, crafting, snapshot, posting advice | `ns.Market` |
 | `Craft.lua` | Craft estimates for every recipe: reagent costs now and usually (14-day median), cheaper crafted reagents, enchant prices (reagents + fee) and craft-or-buy verdicts against the auction house; one pass over all recipes spread over frames | `ns.Craft` |
 | `Raid.lua` | Raid consumable kits per spec, role and raid (Barrow Deeps, Hyjal Summit, Onyxia's Lair): which items, how many, priced with `Market.PriceOf` | `ns.Raid` |
@@ -59,6 +60,7 @@ Item keys are strings: `"12345"` (item), `"gr:12345:7"` (Auctionator random-suff
 
 - **Day numbers** count from local midnight on 2020-01-01 (`DAY0`), as Auctionator does. Umbral days start at 00:00 UTC; allow one day either way when matching timestamps.
 - **One source per day.** `Series` builds Auctionator days, then feed days replace them when the Umbral source is on. Merging two sources' values within one day is what let a 0.11g single listing pass as Dreamfoil's price.
+- **Copied days stay out.** `Share.lua` writes Umbral's lowest buyouts into Auctionator's database, under the day Auctionator is recording. It marks that day first (`ns.MarkShared`, kept per realm in `PriceHistoryDB.shared`), and everything that reads Auctionator's days skips marked ones (`ns.SharedDays`): `ParseAuctionator`, `Sync` and `Market`'s `ScanDays`. A new reader of `Auctionator.Database.db` must skip them too, or Umbral's prices show as the player's own scans. The option stays off by default and bound to the realm and faction it was ticked on.
 - **Robust price.** `e.price` drives every median, trend, flip and stat; `e.low` is display only. Thin and odd flags (`THIN = 0.5`, `ODD_HIGH = 3`) keep one-off listings out. New calculations use `e.price` and skip `e.odd`.
 - **The data source toggle covers all external data.** Everything from `ns.Extra` that's price data checks `E.Active()`; item names, icons and quality are metadata and work in both modes.
 - **Umbral credit.** Every place that shows Umbral prices carries "Data by Umbral Market", except the `!ph` chat answers in `UI\Guild.lua` and the item tooltip lines in `UI\Tooltip.lua`: the owner chose to leave it out of both (13 Dec 2026; the tooltip also leaves out the source name), knowing Umbral's terms ask for it wherever prices appear. Don't add it back unasked, and don't extend the exception elsewhere. The feed's `Data.lua` and `DataExtra.lua` stay out of git (Umbral's terms forbid republishing).
@@ -104,7 +106,7 @@ CI has only the seed `Data.lua`: an old Auctionator snapshot, with no Umbral cre
 - Widget methods (capitalized names) are no-ops unless the mock defines them, so the addon's own lowercase fields read as `nil`. The catch: a check like `if frame.Update then` is always true in the mock, so test for your own fields by kind, not by capitalized name.
 - Sizes, parents, `IsVisible`, `OnShow`/`OnHide` and edit box `OnTextChanged` keep state. Frames sized only by anchors report no size, so the interface falls back to default sizes.
 - `C_Timer` runs synchronously.
-- A mock Auctionator holds Dreamfoil with a planted thin day and odd day, plus `Tabs.Register` and the public API (`MultiSearchExact`, `CreateShoppingList`), which record what the addon asks.
+- A mock Auctionator holds Dreamfoil with a planted thin day and odd day, plus `Tabs.Register` and the public API (`MultiSearchExact`, `CreateShoppingList`), which record what the addon asks. Its `Database.SetPrice` records a price the way Auctionator's own does; `AUC.day`, `AUC.refuse` and `AUC.ignore` make it record under another day, raise or keep nothing.
 - Chat behaves like Forever's: `UnitName` returns a first name and surname, senders have no realm, the addon-message restricted flag is on, and `C_ChatInfo.SendAddonMessage` returns a result code.
 - `C_Container` mocks a bag. `geterrorhandler` counts errors; the test fails if any are reported.
 - Frames get their `OnUpdate`, `OnEnter` and `OnClick` scripts called directly, to test hovers and buttons. `check(ok, what)` lines print `pass` or `FAIL`.
@@ -134,7 +136,8 @@ Before reading or changing the `Data.lua` or `DataExtra.lua` formats, read `feed
 ## Auctionator internals used
 
 - `Auctionator.Database.db[key]`: `h` (highest lowest price per day), `l` (lowest, only when below `h`) and `a` (quantity). Day keys are strings.
-- `Auctionator.State.CurrentRealm` keys the archive.
+- `Auctionator.Database:SetPrice(dbKey, buyoutPrice, available)` records a price as a scan does: `m` (current price) and the `h`, `l` and `a` entries of the day Auctionator numbered when it loaded. Only `Share.lua` calls it, in `pcall`, and it reads the first price back before going on. Auctionator normally saves its database only from a session in which the auction house was opened; otherwise it writes back the copy it loaded, so copies made in such a session last until logout.
+- `Auctionator.State.CurrentRealm` keys the archive, the sharing option and the marked days.
 - `Auctionator.SavedState.TimeOfLastGetAllScan` is the last full scan time.
 - `Auctionator.Tabs.Register{ name, textLabel, tabHeader, tabFrameName, tabOrder }` adds an auction house tab. It must run before the auction house first opens (the tabs are built then); the tab frame is created without anchors, so `UI\AuctionHouse.lua` anchors it to its wrapper.
 - `Auctionator.API.v1.MultiSearchExact` and `CreateShoppingList` (caller ID `"PriceHistory"`) drive the Search AH button and the shopping list export. `ConvertToSearchString` takes `maxPrice` in copper.

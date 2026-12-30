@@ -163,7 +163,11 @@ C_Container = {
 -- scans on day 2534 (l far below h) and a whole odd day on 2530 (all scans cheap). Tabs and the
 -- public API record what Price History asks of them.
 local function days(t) local o = {} for k, v in pairs(t) do o[tostring(k)] = v end return o end
-local AUC = { tabs = {}, searches = {}, lists = {} }
+-- Database.SetPrice records a price as Auctionator's own does (Source/Database/Mixin.lua, without
+-- the pruning): under the day Auctionator numbered when it loaded (AUC.day; today when unset).
+-- AUC.setPrice counts the calls; AUC.refuse makes it raise, AUC.ignore makes it keep nothing and
+-- AUC.vanish makes the database's table go missing after the write.
+local AUC = { tabs = {}, searches = {}, lists = {}, setPrice = 0 }
 Auctionator = {
   State = { CurrentRealm = "EU PvP Horde" },
   SavedState = { TimeOfLastGetAllScan = os.time() - 1800 },
@@ -172,7 +176,21 @@ Auctionator = {
     l = days({ [2534] = 1100, [2537] = 6800 }),
     a = days({ [2533] = 6100, [2534] = 13800, [2535] = 13600, [2536] = 19800, [2537] = 10700 }),
     m = 6800,
-  } } },
+  } },
+  SetPrice = function(self, dbKey, buyoutPrice, available)
+    AUC.setPrice = AUC.setPrice + 1
+    if AUC.refuse then error("SetPrice refused") end
+    if AUC.ignore then return end
+    local day = tostring(AUC.day or math.floor((time() - os.time({ year = 2020, month = 1, day = 1, hour = 0 })) / 86400))
+    local p = self.db[dbKey]
+    if not p then p = { l = {}, h = {}, a = {}, m = 0 }; self.db[dbKey] = p end
+    p.m = buyoutPrice
+    local hi = p.h[day]
+    if hi == nil or buyoutPrice > hi then p.h[day] = buyoutPrice; hi = buyoutPrice end
+    if buyoutPrice < hi and (p.l[day] == nil or buyoutPrice < p.l[day]) then p.l[day] = buyoutPrice end
+    if available ~= nil then p.a[day] = math.max(p.a[day] or 0, available) end
+    if AUC.vanish then self.db = nil end
+  end },
   Tabs = { State = { knownTabs = {} }, Register = function(d) table.insert(AUC.tabs, d) end },
   API = { v1 = {
     MultiSearchExact = function(_, terms) AUC.searches[#AUC.searches + 1] = terms[1] end,
@@ -1196,6 +1214,237 @@ if ns.UseFeed() or EXTRA then -- a live feed run must show the credit
 else
   check(UI.header.credit:GetText() == "Your Auctionator scans", "no feed: header names Auctionator scans")
 end
+
+print("== Share feed prices with Auctionator")
+-- Off by default. When it's on for this realm and faction, the lowest buyouts of the feed's latest
+-- scan are copied into Auctionator with Database:SetPrice, and Price History doesn't read them back.
+do
+  local S, X, DBo, adb = ns.Share, ns.Extra, ns.GetDB(), Auctionator.Database
+  local shareDef, shareInfo
+  for _, def in ipairs(UI.settings) do
+    if def.section == "Data" and def.order == 60 then shareDef = def end
+    if def.section == "Data" and def.order == 70 then shareInfo = def end
+  end
+  local function nkeys(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end return n end
+  local function why() return S.Last() and S.Last().why or nil end
+  local realTime, realFaction, realRealm, realOwn = time, UnitFactionGroup, Auctionator.State.CurrentRealm, Auctionator.SavedState.TimeOfLastGetAllScan
+  local dreamfoil = adb.db["13463"]
+  local function copy(t) local o = {} for k, v in pairs(t) do o[k] = type(v) == "table" and copy(v) or v end return o end
+  local function resetDB() adb.db = { ["13463"] = copy(dreamfoil) } end
+  resetDB()
+
+  check(shareDef ~= nil and shareDef.kind == "toggle" and shareDef.get() == false and not S.On() and nkeys(DBo.opts.share) == 0,
+    "sharing is a setting, and off by default")
+  check(AUC.setPrice == 0, "off: nothing was written to Auctionator at login or since")
+  check(S.Run() == false and AUC.setPrice == 0 and not S.Running(), "off: a pass doesn't start")
+  check(shareInfo ~= nil and shareInfo.text():find("^Not sharing") ~= nil, "off: the settings page says Auctionator only has your scans")
+
+  if not EXTRA then
+    shareDef.set(true)
+    check(S.On() and not S.Running() and AUC.setPrice == 0 and why() == "the feed app's data isn't loaded",
+      "without the feed app's data, switching it on copies nothing")
+    print("    " .. shareInfo.text())
+    shareDef.set(false)
+    check(not S.On() and nkeys(DBo.opts.share) == 0, "and it switches off again")
+  else
+    local house = X.houses[X.MAIN]
+    local scanned = house.scanned
+    local Faction = house.faction:sub(1, 1):upper() .. house.faction:sub(2)
+    check(house.faction == "alliance" or house.faction == "horde", "the feed's own house is a faction's (" .. tostring(house.label) .. ")")
+    -- The clock: so many seconds after the feed's scan.
+    local function at(after) time = function(t) if t then return realTime(t) end return scanned + after end end
+    at(1800)
+    local today = ns.Today()
+    local T = tostring(today)
+    Auctionator.SavedState.TimeOfLastGetAllScan = scanned - 3600
+
+    -- Every reason not to copy.
+    UnitFactionGroup = function() return house.faction == "horde" and "Alliance" or "Horde" end
+    shareDef.set(true)
+    check(S.On() and shareDef.get() == true and (why() or ""):find("not this character's faction", 1, true) ~= nil,
+      "the other faction's character: the feed's house isn't copied")
+    print("    " .. shareInfo.text())
+    UnitFactionGroup = function() return Faction end
+    Auctionator.SavedState.TimeOfLastGetAllScan = scanned + 600
+    S.Run()
+    check((why() or ""):find("your own Auctionator scan", 1, true) ~= nil, "a feed scan older than your own full scan isn't copied")
+    Auctionator.SavedState.TimeOfLastGetAllScan = scanned - 3600
+    at(S.MAX_AGE + 60)
+    S.Run()
+    check((why() or ""):find("over 3 hours old", 1, true) ~= nil, "a scan over 3 hours old isn't copied")
+    at(1800)
+    SlashCmdList.PRICEHISTORY("source auctionator")
+    S.Run()
+    check((why() or ""):find("price data setting", 1, true) ~= nil, "nothing is copied while the Umbral source is off")
+    SlashCmdList.PRICEHISTORY("source external")
+    local setPrice = adb.SetPrice
+    adb.SetPrice = nil
+    S.Run()
+    check(why() == "Auctionator's price database isn't loaded", "an Auctionator without SetPrice is left alone")
+    adb.SetPrice = setPrice
+    check(AUC.setPrice == 0 and nkeys(adb.db) == 1 and ns.SharedDays() == nil, "none of those wrote to Auctionator or marked a day")
+
+    -- What Price History shows before anything is copied.
+    local ids = X.MainSnapIDs()
+    local expect, fresh, strings = 0, nil, 0
+    for _, id in ipairs(ids) do
+      if type(id) ~= "number" then strings = strings + 1 end
+      if X.Snap(X.MAIN, id) then
+        expect = expect + 1
+        if not fresh and not adb.db[tostring(id)] then fresh = tostring(id) end
+      end
+    end
+    check(expect > 1000 and strings == 0 and fresh ~= nil, "the feed's scan lists " .. expect .. " plain items")
+    local function sig(key)
+      ns.ClearCache()
+      local s = ns.Series(key, true)
+      local l = s[#s]
+      return #s .. " days, last " .. (l and (l.day .. " " .. l.price .. " " .. l.src) or "-")
+    end
+    local function marketLatest() ns.Market.Invalidate(); ns.Market.Ideas(function() end); RunTimers(); return ns.Market.latest end
+    local extDream, extFresh, extLatest = sig("13463"), sig(fresh), marketLatest()
+    SlashCmdList.PRICEHISTORY("source auctionator")
+    local aucDream, aucFresh, aucLatest = sig("13463"), sig(fresh), marketLatest()
+    SlashCmdList.PRICEHISTORY("source external")
+    DBo.lastSync[ns.RealmKey()] = 0
+    ns.Sync(); RunTimers()
+    local archived = ns.ArchiveCount()
+
+    -- Login with the option on.
+    ns.Fire("LOGIN")
+    check(S.Running() and AUC.setPrice == 300, "at login the first 300 prices go in at once, the rest over later frames")
+    check(ns.SharedDays() ~= nil and ns.SharedDays()[today] == true, "today is marked as a day of copied prices from the start")
+    RunTimers()
+    local r = S.Last()
+    check(not S.Running() and r ~= nil and r.why == nil and r.n == expect and AUC.setPrice == expect and r.scanned == scanned,
+      "every plain item of the scan was copied, once (" .. tostring(r and r.n) .. ")")
+    local wrong, variants = 0, 0
+    for _, id in ipairs(ids) do
+      local s, d = X.Snap(X.MAIN, id), adb.db[tostring(id)]
+      if s and not (d and d.m == s.minp and d.h[T] == s.minp and (s.qty == nil or d.a[T] == s.qty)) then wrong = wrong + 1 end
+    end
+    for k in pairs(adb.db) do if k:find(":", 1, true) then variants = variants + 1 end end
+    check(wrong == 0, "each is the item's current price in Auctionator, with today's history entry and quantity")
+    check(variants == 0 and nkeys(adb.db) == expect + (X.Snap(X.MAIN, 13463) and 0 or 1), "plain item keys only, no variants")
+    local df = X.Snap(X.MAIN, 13463)
+    if df then
+      print(string.format("    Dreamfoil in Auctionator: was %s, now %s (%s units), history days %d", g(dreamfoil.m), g(adb.db["13463"].m), tostring(adb.db["13463"].a[T]), nkeys(adb.db["13463"].h)))
+      check(adb.db["13463"].m == df.minp and nkeys(adb.db["13463"].h) == nkeys(dreamfoil.h) + 1 and adb.db["13463"].h["2537"] == 7000,
+        "an item you scanned before keeps its history and gains today")
+    end
+
+    -- Price History doesn't read its own copies back.
+    check(sig("13463") == extDream and sig(fresh) == extFresh and marketLatest() == extLatest, "Umbral source: series and the Market tab's latest day are unchanged")
+    SlashCmdList.PRICEHISTORY("source auctionator")
+    check(sig("13463") == aucDream and sig(fresh) == aucFresh and marketLatest() == aucLatest,
+      "Auctionator source: the copies don't show as your scans (" .. aucDream .. ")")
+    local marks = DBo.shared[ns.RealmKey()]
+    DBo.shared[ns.RealmKey()] = nil
+    local leak = sig(fresh)
+    check(leak == "1 days, last " .. today .. " " .. adb.db[fresh].m .. " auc" and marketLatest() == today,
+      "(control: unmarked, a copy would read back as your scan of today: " .. leak .. ")")
+    DBo.shared[ns.RealmKey()] = marks
+    SlashCmdList.PRICEHISTORY("source external")
+    DBo.lastSync[ns.RealmKey()] = 0
+    ns.Sync(); RunTimers()
+    check(ns.ArchiveCount() == archived and DBo.realms[ns.RealmKey()][fresh] == nil, "the archive of your scans doesn't take the copies")
+    -- The login order: the archive pass starts first, and the realm's first share marks the day after.
+    DBo.shared[ns.RealmKey()] = nil
+    DBo.lastSync[ns.RealmKey()] = 0
+    AUC.setPrice = 0
+    ns.Sync(); ns.Fire("LOGIN"); RunTimers()
+    check(AUC.setPrice == expect and ns.ArchiveCount() == archived and DBo.realms[ns.RealmKey()][fresh] == nil,
+      "nor when the archive pass and the first copy run together at login")
+
+    -- The settings page.
+    SlashCmdList.PRICEHISTORY("settings")
+    local toggle, line
+    for _, l in ipairs(UI.settingsPane.lines) do
+      if l:find("Share feed prices with Auctionator", 1, true) then toggle = l end
+      if l:find("copied into Auctionator", 1, true) then line = l end
+    end
+    print("    " .. tostring(toggle)); print("    " .. tostring(line))
+    check(toggle ~= nil and toggle:find("^%[x%] ") ~= nil, "the setting shows as on")
+    check(line ~= nil and line:find("^" .. expect .. " prices scanned ") ~= nil and line:find(house.label, 1, true) ~= nil
+      and line:find(ns.RealmKey(), 1, true) ~= nil and line:find("Data by Umbral Market", 1, true) ~= nil,
+      "the settings page says what was copied and where, with the Umbral credit")
+    SlashCmdList.PRICEHISTORY("flips")
+
+    -- The same scan again, and the day Auctionator records under.
+    local before = copy(adb.db[fresh])
+    S.Run(); RunTimers()
+    local after = adb.db[fresh]
+    check(S.Last().n == expect and after.m == before.m and after.h[T] == before.h[T] and nkeys(after.h) == 1 and nkeys(after.l) == 0 and after.a[T] == before.a[T],
+      "copying the same scan again changes nothing")
+    resetDB(); AUC.day = today - 1
+    S.Run(); RunTimers()
+    check(why() == nil and S.Last().n == expect and ns.SharedDays()[today - 1] == true and adb.db[fresh].h[tostring(today - 1)] ~= nil,
+      "a session that began before midnight: the day Auctionator records under is marked too")
+    resetDB(); AUC.day = today - 9
+    S.Run(); RunTimers()
+    check(why() == "Auctionator recorded the price under an unexpected day" and S.Last().n == 1 and nkeys(adb.db) == 2,
+      "a price recorded under any other day stops the pass at once")
+    AUC.day = nil
+
+    -- Auctionator misbehaving never raises, and stops the pass.
+    local errors = ERRORS
+    resetDB(); AUC.refuse = true; AUC.setPrice = 0
+    S.Run(); RunTimers()
+    check(why() == "Auctionator didn't accept a price" and S.Last().n == 0 and AUC.setPrice == 1 and ERRORS == errors, "an error inside SetPrice stops the pass quietly")
+    AUC.refuse = nil; AUC.ignore = true; AUC.setPrice = 0
+    S.Run(); RunTimers()
+    check(why() == "Auctionator didn't keep the price as expected" and S.Last().n == 0 and AUC.setPrice == 1, "a SetPrice that keeps nothing stops it too")
+    print("    " .. shareInfo.text())
+    AUC.ignore = nil
+    resetDB(); AUC.vanish = true; AUC.setPrice = 0
+    S.Run(); RunTimers()
+    check(why() == "it ran into an error" and not S.Running() and AUC.setPrice == 1 and ERRORS == errors + 1,
+      "an error in the pass itself is reported once and ends it")
+    ERRORS = errors -- the one error was the point
+    AUC.vanish = nil
+    resetDB()
+    local snapIDs = X.MainSnapIDs
+    X.MainSnapIDs = function() return {} end
+    AUC.setPrice = 0
+    S.Run()
+    check(why() == "the feed has no scan of your auction house" and AUC.setPrice == 0, "a feed without a scan of your house copies nothing")
+    X.MainSnapIDs = snapIDs
+
+    -- Per realm and faction; switching off.
+    Auctionator.State.CurrentRealm = "Another Realm " .. Faction
+    AUC.setPrice = 0
+    check(not S.On() and shareDef.get() == false, "it's on only for the realm and faction it was switched on for")
+    ns.Fire("LOGIN"); RunTimers()
+    check(AUC.setPrice == 0 and ns.SharedDays() == nil, "a character on another realm copies nothing at login")
+    Auctionator.State.CurrentRealm = realRealm
+    resetDB()
+    shareDef.set(false)
+    check(not S.On() and nkeys(DBo.opts.share) == 0 and S.Last() == nil, "switching it off clears the setting")
+    ns.Fire("LOGIN"); RunTimers()
+    check(AUC.setPrice == 0 and ns.SharedDays()[today] == true, "nothing is copied once it's off, and the copied days stay marked")
+    shareDef.set(true)
+    check(S.Running() and AUC.setPrice == 300, "switching it on starts a pass straight away")
+    shareDef.set(false); RunTimers()
+    check(not S.Running() and AUC.setPrice == 300 and nkeys(adb.db) <= 301, "switching it off mid-pass stops it")
+    shareDef.set(true); RunTimers()
+    check(why() == nil and S.Last().n == expect, "and on again copies the whole scan")
+    shareDef.set(false)
+
+    -- Marked days are kept for 400 days.
+    Auctionator.State.CurrentRealm = "Mark Test"
+    ns.MarkShared(100); ns.MarkShared(450); ns.MarkShared(600); ns.MarkShared(600)
+    local m = ns.SharedDays()
+    check(m[100] == nil and m[450] == true and m[600] == true and nkeys(m) == 2, "marks older than 400 days are dropped")
+    DBo.shared["Mark Test"] = nil
+    Auctionator.State.CurrentRealm = realRealm
+
+    time, UnitFactionGroup = realTime, realFaction
+    Auctionator.SavedState.TimeOfLastGetAllScan = realOwn
+  end
+  resetDB()
+  ns.ClearCache(); ns.Market.Invalidate()
+end
+
 collectgarbage("collect")
 print(string.format("Lua memory at end %.0f MB", collectgarbage("count") / 1024))
 if ERRORS > 0 then print(ERRORS .. " error(s)"); os.exit(1) end

@@ -127,6 +127,7 @@ function UI.IsShown() return UI.app and UI.app:IsVisible() and true or false end
 
 ns.On("SOURCE_CHANGED", function() if UI.Refresh then UI.Refresh() end end)
 ns.On("ARCHIVE_SYNCED", function() if UI.IsShown() then UI.Refresh() end end)
+ns.On("SHARED", function() if UI.IsShown() then UI.Refresh() end end)
 ns.On("ITEM_INFO", function() if UI.IsShown() then UI.RefreshSoon(0.5) end end)
 
 -- Formatting helpers used across the interface ---------------------------------

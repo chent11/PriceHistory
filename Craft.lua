@@ -36,6 +36,7 @@ end
 ns.On("SOURCE_CHANGED", K.Invalidate)
 ns.On("ARCHIVE_SYNCED", K.Invalidate)
 ns.On("AH_CLOSED", K.Invalidate)
+ns.On("SHARED", K.Invalidate)
 
 -- Current price (Market.PriceOf: auction house, or a cheaper merchant) and the usual price:
 -- the median of the 14 days before the latest one. Vendor prices don't move, so their usual

@@ -439,11 +439,12 @@ local function ScanDays()
   end
   local adb = ns.AucDB()
   if adb then
+    local shared = ns.SharedDays() or {} -- days of copied feed prices aren't Auctionator's own
     for _, v in pairs(adb) do
       if type(v) == "table" and type(v.h) == "table" then
         for ds in pairs(v.h) do
           local d = tonumber(ds)
-          if d then days[d] = true; if d > latest then latest = d end end
+          if d and not shared[d] then days[d] = true; if d > latest then latest = d end end
         end
       end
     end
