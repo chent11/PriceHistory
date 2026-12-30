@@ -7,13 +7,23 @@
 -- today: it becomes the item's current price and today's entry in Auctionator's history, mixed
 -- with your own scans of that day. It can't be taken back out.
 --
+-- What is copied, under the keys Auctionator's own scan records:
+--   a plain item        its item id
+--   random-suffix gear  "gr:<id>:<n>" for each suffix, where Auctionator keeps a price per suffix
+--                       (Forever with the modern auction house; n is its number for the suffix
+--                       name), and the item id: the cheapest of any suffix, with all their units
+--
+-- Newest wins, per item. PriceHistory.lua's hook on SetPrice calls S.Seen whenever Auctionator
+-- records a price itself (a search, a scan, the selling tab), and a pass leaves an item alone
+-- when that reading is newer than the feed's scan. A whole pass is skipped when your own full
+-- scan is newer than the feed's.
+--
 -- Price History doesn't read its own copies back: the day is marked with ns.MarkShared first, and
 -- the series, the archive and the Market tab leave Auctionator's entries for marked days out.
 --
 -- It's switched on per realm and faction, because Auctionator keeps one database for each. A pass
 -- runs at login, after a reload and when the option is switched on, and only when the feed's own
--- house is this character's faction, its scan is recent and it's newer than your last full scan.
--- Only plain items are copied; random-suffix variants have no matching Auctionator key.
+-- house is this character's faction and its scan is recent.
 -- Feed price data, so nothing is copied while the Umbral source is off (E.Active).
 
 local ADDON, ns = ...
@@ -22,12 +32,14 @@ local E = ns.Extra
 local S = {}
 ns.Share = S
 
-local CHUNK = 300        -- items per frame
+local CHUNK = 300        -- feed rows per frame
 local MAX_AGE = 3 * 3600 -- an older scan isn't recorded as today's price
 S.MAX_AGE = MAX_AGE
+S.WAIT = 10              -- seconds a pass waits for Auctionator's suffix names after login
 
-local ticker -- the running pass
-local last   -- the last pass: { n = prices copied, scanned = time of the feed's scan, why = reason it stopped }
+local ticker          -- the running pass
+local last            -- the last pass: { n, suffixed, kept, scanned, why, noNames }
+local writing = false -- a SetPrice call of ours is running, not one of Auctionator's own readings
 
 local function Flags()
   local DB = ns.GetDB()
@@ -40,6 +52,45 @@ function S.On()
 end
 function S.Running() return ticker ~= nil end
 function S.Last() return last end
+
+-- Auctionator's own readings ---------------------------------------------------
+-- [Auctionator key] = when it last recorded the item itself, on this realm. Kept only while
+-- sharing is on, and only for MAX_AGE: an older reading can't be newer than a scan that's copied.
+local function Own(create)
+  local DB = ns.GetDB()
+  if not (DB and DB.own) then return nil end
+  local realm = ns.RealmKey()
+  local t = DB.own[realm]
+  if not t and create then t = {}; DB.own[realm] = t end
+  return t
+end
+
+function S.Seen(key)
+  if writing or type(key) ~= "string" or not S.On() then return end
+  local t = Own(true)
+  if t then t[key] = time() end
+end
+
+local function PruneOwn()
+  local t = Own()
+  if not t then return {} end
+  local now = time()
+  for k, at in pairs(t) do
+    if type(at) ~= "number" or at <= now - MAX_AGE or at > now + 300 then t[k] = nil end
+  end
+  return t
+end
+
+-- Your own last full scan: the legacy auction house's, or the modern one's scan or replicate scan.
+local function OwnScan()
+  local st, newest = Auctionator.SavedState, nil
+  if type(st) ~= "table" then return nil end
+  for _, field in ipairs({ "TimeOfLastGetAllScan", "TimeOfLastBrowseScan", "TimeOfLastReplicateScan" }) do
+    local t = st[field]
+    if type(t) == "number" and (not newest or t > newest) then newest = t end
+  end
+  return newest
+end
 
 -- Why prices can't be copied right now, or nil when they can.
 function S.Blocked()
@@ -57,8 +108,8 @@ function S.Blocked()
   local scanned = tonumber(house.scanned)
   if not scanned then return "the feed doesn't say when it was scanned" end
   if time() - scanned > MAX_AGE then return "the feed's scan (" .. ns.When(scanned) .. ") is over 3 hours old" end
-  local own = Auctionator.SavedState and Auctionator.SavedState.TimeOfLastGetAllScan
-  if type(own) == "number" and own > scanned then
+  local own = OwnScan()
+  if own and own > scanned then
     return "your own Auctionator scan (" .. ns.When(own) .. ") is newer than the feed's"
   end
   return nil
@@ -74,60 +125,138 @@ end
 function S.Run()
   if ticker then return false end
   if not S.On() then last = nil; return false end
+  local own = PruneOwn() -- at every login, also when nothing can be copied
   local why = S.Blocked()
   if why then Finish({ why = why }); return false end
+  if ns.HookAuctionator then ns.HookAuctionator() end -- S.Seen needs the hook on this database
 
   local adb, house = Auctionator.Database, E.MAIN
   local scanned = tonumber(E.houses[house].scanned)
   local ids = E.MainSnapIDs()
-  if #ids == 0 then Finish({ why = "the feed has no scan of your auction house" }); return false end
+  local vids, variants = E.MainSnapVariants()
+  if #ids == 0 and #vids == 0 then Finish({ why = "the feed has no scan of your auction house" }); return false end
   local today = ns.Today()
-  local i, n, checked = 1, 0, false
+  local i, v, done = 1, 1, false
+  local n, suffixed, kept, checked = 0, 0, 0, false
+  local names, deadline, noNames -- names: Auctionator's number for each suffix name, false when it keeps none
   ns.MarkShared(today) -- before the first write, so nothing here reads a copy back as a scan
 
   local function Stop(why)
-    i = #ids + 1
-    Finish({ n = n, scanned = scanned, why = why })
+    done = true
+    Finish({ n = n, suffixed = suffixed, kept = kept, scanned = scanned, why = why, noNames = noNames })
   end
-  local function Step()
-    if i > #ids then return end
-    local stop = math.min(i + CHUNK - 1, #ids)
-    for j = i, stop do
-      local snap = E.Snap(house, ids[j]) -- nil once the source is switched off mid-pass
-      if snap then
-        local key, price = tostring(ids[j]), math.floor(snap.minp)
-        if not pcall(adb.SetPrice, adb, key, price, snap.qty) then
-          return Stop("Auctionator didn't accept a price")
+
+  -- Record one price, unless Auctionator's own reading of the item is newer than the scan.
+  -- Returns false when the pass has stopped.
+  local function Put(key, price, qty)
+    local at = own[key]
+    if at and at > scanned then kept = kept + 1; return true end
+    writing = true
+    local ok = pcall(adb.SetPrice, adb, key, price, qty)
+    writing = false
+    if not ok then Stop("Auctionator didn't accept a price"); return false end
+    if not checked then
+      -- Check the first price went where Auctionator's readers look for it.
+      checked = true
+      local d = adb.db[key]
+      if not (type(d) == "table" and d.m == price and type(d.h) == "table") then
+        Stop("Auctionator didn't keep the price as expected"); return false
+      end
+      -- Auctionator numbers the day when it loads, so a session that began before midnight
+      -- still records under yesterday.
+      if d.h[tostring(today)] == nil then
+        if d.h[tostring(today - 1)] == nil then
+          n = n + 1 -- this one price is in Auctionator, under a day that isn't marked
+          Stop("Auctionator recorded the price under an unexpected day"); return false
         end
-        if not checked then
-          -- Check the first price went where Auctionator's readers look for it.
-          checked = true
-          local d = adb.db[key]
-          if not (type(d) == "table" and d.m == price and type(d.h) == "table") then
-            return Stop("Auctionator didn't keep the price as expected")
-          end
-          -- Auctionator numbers the day when it loads, so a session that began before midnight
-          -- still records under yesterday.
-          if d.h[tostring(today)] == nil then
-            if d.h[tostring(today - 1)] == nil then
-              n = n + 1 -- this one price is in Auctionator, under a day that isn't marked
-              return Stop("Auctionator recorded the price under an unexpected day")
-            end
-            ns.MarkShared(today - 1)
-          end
-        end
-        n = n + 1
+        ns.MarkShared(today - 1)
       end
     end
-    i = stop + 1
-    if i > #ids then Stop(nil) end
+    n = n + 1
+    return true
+  end
+
+  -- Whether Auctionator keeps a price per suffix here, the way its own key functions decide:
+  -- on Forever with the modern auction house, under its number for the suffix name. It learns the
+  -- names from the server at login, so a pass waits a little for them. nil: still waiting.
+  local function SuffixNames()
+    local U, C = Auctionator.Utilities, Auctionator.Constants
+    if not (type(U) == "table" and type(C) == "table" and C.IsForever and not C.IsLegacyAH
+        and type(U.SuffixesToLabel) == "table") then
+      return false
+    end
+    if next(U.SuffixesToLabel) ~= nil then return U.SuffixesToLabel end
+    deadline = deadline or (GetTime() + S.WAIT)
+    if GetTime() < deadline then return nil end
+    noNames = true
+    return false
+  end
+
+  local function Step()
+    if done then return end
+    local budget = CHUNK
+    -- Plain items.
+    while budget > 0 and i <= #ids do
+      local id = ids[i]
+      i, budget = i + 1, budget - 1
+      if not variants[id] then -- an item that also comes with suffixes is recorded with them below
+        local snap = E.Snap(house, id) -- nil once the source is switched off mid-pass
+        if snap and not Put(tostring(id), math.floor(snap.minp), snap.qty) then return end
+      end
+    end
+    if budget <= 0 then return end
+    -- Random-suffix gear, an item at a time.
+    if v <= #vids and names == nil then
+      names = SuffixNames()
+      if names == nil then return end
+    end
+    while budget > 0 and v <= #vids do
+      local id = vids[v]
+      local bks = variants[id]
+      v, budget = v + 1, budget - #bks
+      local base, units, per, order
+      local plain = E.Snap(house, id)
+      if plain then base, units = math.floor(plain.minp), plain.qty or 0 end
+      for _, bk in ipairs(bks) do
+        local key = id .. ":" .. bk
+        local snap = E.Snap(house, key)
+        if snap then
+          local price, qty = math.floor(snap.minp), snap.qty or 0
+          if not base or price < base then base = price end
+          units = (units or 0) + qty
+          local name = names and E.SuffixName(key)
+          local index = name and names[name]
+          if index then
+            -- Variants with the same suffix name share Auctionator's key, as in its own scan.
+            local akey = "gr:" .. id .. ":" .. index
+            per, order = per or {}, order or {}
+            local e = per[akey]
+            if e then
+              if price < e[1] then e[1] = price end
+              e[2] = e[2] + qty
+            else
+              per[akey] = { price, qty }
+              order[#order + 1] = akey
+            end
+          end
+        end
+      end
+      for _, akey in ipairs(order or {}) do
+        local before = n
+        if not Put(akey, per[akey][1], per[akey][2]) then return end
+        suffixed = suffixed + (n - before)
+      end
+      if base and not Put(tostring(id), base, units) then return end
+    end
+    if i > #ids and v > #vids then Stop(nil) end
   end
 
   -- A step that raises ends the pass, so a ticker never raises on every frame.
   local function Safe()
     local ok, err = pcall(Step)
     if not ok then
-      Stop("it ran into an error")
+      writing = false
+      if not done then Stop("it ran into an error") end
       if geterrorhandler then geterrorhandler()(err) end
     end
   end
@@ -146,6 +275,8 @@ function S.Set(on)
   else
     if ticker then ticker:Cancel(); ticker = nil end
     last = nil
+    local DB = ns.GetDB()
+    if DB and DB.own then DB.own[ns.RealmKey()] = nil end
     ns.Fire("SHARED", 0)
   end
 end

@@ -119,6 +119,29 @@ function E.MainSnapIDs()
   return out
 end
 
+-- The random-suffix variants in that scan: the item ids that have any, sorted, and each item's
+-- bonus keys (E.Snap and E.SuffixName take id .. ":" .. bkey).
+function E.MainSnapVariants()
+  local ids, by = {}, {}
+  local hs = E.Active() and E.MAIN and X.snap and X.snap[E.MAIN]
+  if hs then
+    for k in pairs(hs) do
+      if type(k) == "string" then
+        local id, bk = k:match("^(%d+):(.+)$")
+        id = tonumber(id)
+        if id then
+          local t = by[id]
+          if not t then t = {}; by[id] = t; ids[#ids + 1] = id end
+          t[#t + 1] = bk
+        end
+      end
+    end
+    table.sort(ids)
+    for _, t in pairs(by) do table.sort(t) end
+  end
+  return ids, by
+end
+
 -- Daily history of another house: "lows;mkt;qty;med" per day, same base/n as Data.lua.
 local function ParseDays(raw, base)
   local segs, out = {}, {}

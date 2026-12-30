@@ -66,7 +66,7 @@ Price data in game: "Data by Umbral Market" (https://umbralmarket.com/forever). 
 - Item tooltips show per-unit prices in the same size and coin style as Auctionator's lines, with the time of the data, followed by "(outdated)" once the feed's next scan should have arrived (a `/reload` loads it): the market price (with the feed, the average of the cheapest 15% of listings; with Auctionator only, the lowest buyout), the 14-day median and how far the price is from it, the cheapest few units when they sit far below the market, units listed, units sold per day, each other house's market price, and one flip (with its profit per unit) or usage hint.
 - The header shows a countdown to the next feed update and a reload button that turns gold when new data is probably waiting.
 - A long-term archive keeps Auctionator's daily prices after Auctionator prunes them. It keeps daily points for 120 days, then one point per week.
-- Optional, off by default: **Share feed prices with Auctionator** (Settings > Data) copies the feed's lowest buyout of every plain item into Auctionator's price database at login and after a reload, so Auctionator and the addons that take their prices from it have current prices without a scan. See *Sharing feed prices with Auctionator* below.
+- Optional, off by default: **Share feed prices with Auctionator** (Settings > Data) copies the feed's lowest buyouts into Auctionator's price database at login and after a reload: every plain item, and random-suffix gear by suffix. Auctionator and the addons that take their prices from it then have current prices without a scan, and an item Auctionator read itself after the feed's scan keeps that price. See *Sharing feed prices with Auctionator* below.
 
 ## Requirements
 
@@ -146,14 +146,16 @@ The list filters are dropdowns above each list:
 
 ## Sharing feed prices with Auctionator
 
-Auctionator only knows the prices from your own scans, and other addons (crafting helpers, for example) read their prices from Auctionator. With **Share feed prices with Auctionator** ticked under Data in the settings, Price History copies the lowest buyout of every plain item in the feed's latest scan of your auction house into Auctionator's price database. It's off by default.
+Auctionator only knows the prices from your own scans, and other addons (crafting helpers, for example) read their prices from Auctionator. With **Share feed prices with Auctionator** ticked under Data in the settings, Price History copies the lowest buyouts of the feed's latest scan of your auction house into Auctionator's price database. It's off by default.
 
 - It's switched on per realm and faction, because Auctionator keeps one price database for each. Tick it only on characters that use the feed's auction house.
 - A pass runs at login, after a `/reload` (which is also when WoW reads new feed files) and when you tick the box. The settings line under the box says how many prices were copied and from which scan, or why nothing was.
-- Nothing is copied when the feed's house isn't your character's faction, when the scan is over 3 hours old, when your own Auctionator full scan is newer than the feed's scan, or while the data source is set to your Auctionator scans.
+- Nothing is copied when the feed's house isn't your character's faction, when the scan is over 3 hours old, when your own Auctionator full scan (its Scan button) is newer than the feed's scan, or while the data source is set to your Auctionator scans.
+- **What is copied**, under the keys Auctionator's own scan uses: a plain item's lowest buyout and units; for random-suffix gear the lowest buyout of each suffix ("Amber Hoop of Concentration"), where Auctionator keeps a price per suffix, and under the item itself the cheapest of any suffix with all their units. Auctionator learns the suffix names from the server at login; a pass waits up to 10 seconds for them, and otherwise gives suffix gear its base price only and says so.
+- **Newest wins, per item.** Auctionator records prices itself whenever you search, scan or open the selling tab. While sharing is on, Price History notes the time of each such reading (for 3 hours), and a pass leaves an item alone when Auctionator's own reading is newer than the feed's scan. The settings line counts the items left alone. A reading from before sharing was switched on isn't known, so the first pass replaces it.
 - Auctionator keeps a copied price like a scan made today: it becomes the item's current price and today's entry in its history, mixed with your own scans of that day. There's no way to take copied prices back out; unticking the box only stops further copying.
 - Price History doesn't read the copies back. On days with copied prices its charts, lists and archive use the feed alone and leave Auctionator's entries out, so Umbral's prices never show as your own scans. A scan you make yourself on such a day is left out too.
-- Random-suffix variants ("of the Eagle") aren't copied. Auctionator's public API can't take prices, so this uses its internal `Database:SetPrice`, and an Auctionator update could break it; it then stops and the settings line says so.
+- Auctionator's public API can't take prices, so this uses its internal `Database:SetPrice` and reads its suffix numbering (`Utilities.SuffixesToLabel`). An Auctionator update could break either; a pass then stops, or copies base prices only, and the settings line says so.
 - The copied prices are Umbral Market's data on your own PC. Don't upload or pass on an Auctionator database that holds them.
 
 ## Data sources

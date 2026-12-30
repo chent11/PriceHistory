@@ -55,8 +55,9 @@ Reg("Data", 10, { kind = "button", order = 50, label = "Archive Auctionator data
 -- Share.lua is a newer .toc entry, which a running client only loads after a full restart.
 if ns.Share then
   Reg("Data", 10, { kind = "toggle", order = 60, label = "Share feed prices with Auctionator (this realm and faction)",
-    tip = "Copies the feed's lowest buyout of every plain item into Auctionator's price database at login and after a reload. "
-      .. "Auctionator, and addons that take their prices from it, then have current prices without a scan.\n\n"
+    tip = "Copies the feed's lowest buyouts into Auctionator's price database at login and after a reload: every plain item, and "
+      .. "random-suffix gear by suffix. Auctionator, and addons that take their prices from it, then have current prices without a scan.\n\n"
+      .. "Newest wins: an item Auctionator read itself after the feed's scan (a search, a scan, the selling tab) keeps that price.\n\n"
       .. "Auctionator keeps a copied price like a scan made today, mixed with your own scans, and it can't be taken back out. "
       .. "Price History keeps using the feed, and leaves Auctionator's entries for those days out of its own charts and archive.\n\n"
       .. "Turn it on only on characters that use the feed's auction house. " .. UI.CREDIT_LINE .. ".",
@@ -68,8 +69,15 @@ if ns.Share then
     if S.Running() then return "Copying feed prices into Auctionator..." end
     local r = S.Last()
     if not r then return "Sharing is on: prices are copied at login and after a reload." end
-    local done = (r.n or 0) > 0 and string.format("%d prices scanned %s (%s) copied into Auctionator for %s  ·  %s",
-      r.n, ns.When(r.scanned), ns.Data.label or "Umbral", ns.RealmKey(), UI.CREDIT_LINE) or nil
+    local n, kept = r.n or 0, r.kept or 0
+    local done
+    if n + kept > 0 then
+      done = string.format("%d prices scanned %s (%s) copied into Auctionator for %s", n, ns.When(r.scanned), ns.Data.label or "Umbral", ns.RealmKey())
+      if (r.suffixed or 0) > 0 then done = done .. string.format(", %d of them for suffix gear", r.suffixed) end
+      if kept > 0 then done = done .. string.format("; %d left alone, read by Auctionator since", kept) end
+      if r.noNames then done = done .. "; suffix gear got its base price only, Auctionator's suffix names weren't ready (reload to retry)" end
+      done = done .. "  ·  " .. UI.CREDIT_LINE
+    end
     if r.why then return (done and (done .. ". Stopped: ") or "Sharing is on, but nothing was copied: ") .. r.why .. "." end
     return done or "Sharing is on, but the feed listed nothing to copy."
   end })

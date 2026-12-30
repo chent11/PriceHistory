@@ -608,6 +608,7 @@ local function InitDB()
   -- Share feed prices with Auctionator (Share.lua): off until switched on, per realm and faction
   o.share = o.share or {}          -- [Auctionator realm key] = true
   DB.shared = DB.shared or {}      -- [realm key] = { [day] = true }: days Auctionator holds copied prices for
+  DB.own = DB.own or {}            -- [realm key] = { [Auctionator key] = time }: its own readings of the last hours
   DB.pos = DB.pos -- { point, relPoint, x, y } of the standalone window
   DB.size = DB.size -- { w, h }
 end
@@ -633,8 +634,13 @@ local function HookAuctionator()
   local adb = Auctionator and Auctionator.Database
   if not adb or hookedDB == adb or type(adb.SetPrice) ~= "function" then return end
   hookedDB = adb
-  hooksecurefunc(adb, "SetPrice", function(_, key) cache[key] = nil end)
+  hooksecurefunc(adb, "SetPrice", function(_, key)
+    cache[key] = nil
+    local S = ns.Share
+    if S and S.Seen then S.Seen(key) end -- when Auctionator itself last recorded this item (Share.lua)
+  end)
 end
+ns.HookAuctionator = HookAuctionator
 
 -- Events ----------------------------------------------------------------------
 -- The interface (UI\*.lua) listens with ns.On:
