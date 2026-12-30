@@ -1660,6 +1660,26 @@ local function shareTests()
     check(tipLine(tonumber(fresh)) == nil and GameTooltip.lines[2] == " ", "no note when Auctionator's auction line is switched off")
     AUC.noAuctionTips = nil
     check(tipLine(tonumber(fresh), nil, true) == nil, "nor for an item Auctionator shows no auction price for")
+    -- A recipe's tooltip: Auctionator's line is the recipe's, but the tooltip's link is the product's.
+    -- The note follows the id in the game's tooltip data, as the block below it does.
+    local function recipeNote(recipe, product)
+      local d = adb.db[tostring(recipe)]
+      GameTooltip.lines, GameTooltip.rgb = { "Item" }, {}
+      GameTooltip.link = "item:" .. product
+      GameTooltip.processingInfo = { tooltipData = { id = tonumber(recipe), type = Enum.TooltipDataType.Item } }
+      Auctionator.Tooltip.AddAuctionTip(GameTooltip, d and d.m, "", false)
+      GameTooltip.link, GameTooltip.processingInfo = nil, nil
+      return GameTooltip.lines[3]
+    end
+    print("    recipe read after the scan, product not: " .. tostring(recipeNote(fresh, older))
+      .. " / the other way round: " .. tostring(recipeNote(older, fresh)))
+    check(recipeNote(fresh, older) == readLine, "a recipe's note is about the recipe: read by Auctionator after the scan, whatever its product's price is")
+    check(recipeNote(older, fresh) == nil, "and never the product's: no note for a recipe whose product Auctionator read after the scan")
+    GameTooltip.link, GameTooltip.processingInfo = "item:" .. fresh, { tooltipData = { id = 1234, type = 1 } }
+    GameTooltip.lines = { "Item" }
+    Auctionator.Tooltip.AddAuctionTip(GameTooltip, 777, "", false)
+    check(GameTooltip.lines[3] == readLine, "tooltip data that isn't an item's leaves the link as it is")
+    GameTooltip.link, GameTooltip.processingInfo = nil, nil
     GameTooltip.GetItem = function() error("no item") end
     local quiet = pcall(Auctionator.Tooltip.AddAuctionTip, GameTooltip, 777, "", false)
     GameTooltip.GetItem = nil

@@ -60,6 +60,19 @@ local function SourceNote(tt, link, id)
   BodyFont(tt, tt.NumLines and tt:NumLines() or 1)
 end
 
+-- The id of the item a tooltip is being built for, from the game's tooltip data: Auctionator adds
+-- its lines while the game processes that data, and gives its hook no item. nil when the client
+-- keeps no such data or it isn't an item's.
+local function TipID(tt)
+  local info = tt.info or tt.processingInfo
+  local data = type(info) == "table" and info.tooltipData or nil
+  if type(data) ~= "table" and tt.GetPrimaryTooltipData then data = tt:GetPrimaryTooltipData() end
+  if type(data) ~= "table" or type(data.id) ~= "number" then return nil end
+  local item = Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item
+  if item ~= nil and data.type ~= nil and data.type ~= item then return nil end
+  return data.id
+end
+
 -- The note goes directly under Auctionator's "Auction" line: a hook that runs right after Auctionator
 -- adds that line, so the lines other addons add later (Mastercraft's block) can't come between.
 -- hooked stays false without Auctionator or when its function is gone; the note then leads our block.
@@ -74,7 +87,9 @@ local function HookAuctionLine()
       local C = Auctionator.Config
       if type(C) == "table" and C.Get and C.Options and not C.Get(C.Options.AUCTION_TOOLTIPS) then return end
       local _, link = tt:GetItem()
-      if link then SourceNote(tt, link) end
+      local id = TipID(tt)
+      link = OwnLink(link, id) -- a recipe's tooltip: Auctionator's line is the recipe's, the link its product's
+      if link or id then SourceNote(tt, link, id) end
     end)
   end)
 end
