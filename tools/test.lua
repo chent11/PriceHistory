@@ -54,7 +54,11 @@ function Obj:GetWidth() return self.w end
 function Obj:GetHeight() return self.h end
 function Obj:GetItem() return nil, self.link end
 function Obj:SetOwner() self.lines = {} end
-function Obj:AddLine(t) self.lines[#self.lines + 1] = t or "" end
+function Obj:AddLine(t, r, g, b) -- rgb[n]: the colour line n was added with
+  self.lines[#self.lines + 1] = t or ""
+  self.rgb = self.rgb or {}
+  self.rgb[#self.lines] = r and { r, g, b } or nil
+end
 function Obj:AddDoubleLine(a, b) self.lines[#self.lines + 1] = (a or "") .. "  ||  " .. (b or "") end
 function Obj:NumLines() return #self.lines end
 function Obj:GetName() return self.name end
@@ -1599,19 +1603,28 @@ local function shareTests()
   local own = DBo.own[realm]
   check(nkeys(own) == 4 and own[fresh] == scanned + 900 and own[suffixKey] == scanned + 900 and own[suffixBase] == scanned + 900 and own[older] == scanned - 600,
     "while sharing is on, the time of each of Auctionator's own readings is noted")
-  -- The tooltip says so, with the time and no price, and says nothing for a price that is the feed's.
+  -- The tooltip says so in a grey note under Auctionator's own lines and above the Price History
+  -- block, with the time and no price, and says nothing for a price that is the feed's.
   local function tipLine(id)
-    local found
-    GameTooltip.lines = { "Item" }
+    local found, pos
+    GameTooltip.lines = { "Item", "Auction  ||  7s 77c" } -- the game's and Auctionator's lines come first
     tooltipCB(GameTooltip, { id = id })
-    for _, l in ipairs(GameTooltip.lines) do
-      if l:find("Auctionator read", 1, true) then found = l end
+    for i, l in ipairs(GameTooltip.lines) do
+      if l:find("From Auctionator", 1, true) then found, pos = l, i end
     end
-    return found
+    return found, pos
   end
-  local readLine = "Auctionator read, today " .. date("%H:%M", scanned + 900)
+  local readLine = "From Auctionator, today " .. date("%H:%M", scanned + 900)
   tipLine(tonumber(fresh)); tip()
-  check(tipLine(tonumber(fresh)) == readLine, "the tooltip of an item Auctionator read after the feed's scan says so, with the time and no price")
+  local noteLine, notePos = tipLine(tonumber(fresh))
+  check(noteLine == readLine, "the tooltip of an item Auctionator read after the feed's scan says so, with the time and no price")
+  do
+    local tl, c = GameTooltip.lines, notePos and GameTooltip.rgb[notePos]
+    check(notePos == 3 and tl[4] == " " and tl[5]:find("Price History|r  ||  per unit", 1, true) ~= nil,
+      "the note sits right under Auctionator's lines, above the Price History block")
+    check(c ~= nil and c[1] == c[2] and c[2] == c[3] and c[1] < 0.8, "the note is grey, not a label of the block")
+    check(not table.concat(tl, "\n", 5):find("Auctionator", 1, true), "the Price History block itself no longer names Auctionator")
+  end
   check(tipLine(tonumber(older)) == nil and tipLine(13463) == nil, "an item it read before the scan, or never, gets no such line")
   -- A suffix item: Auctionator's tooltip shows the first of its keys that has a price.
   local suffixLink = "item:" .. suffixBase .. string.rep(":", 12) .. "1:1"

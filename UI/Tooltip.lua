@@ -66,6 +66,11 @@ local function AddInfo(tt, link, id)
     tt:AddDoubleLine(l, r, L[1], L[2], L[3], rc[1], rc[2], rc[3])
   end
   local function note(text, c) c = c or N; tt:AddLine(text, c[1], c[2], c[3], true) end
+  -- With feed prices shared into Auctionator: a grey note under Auctionator's own lines, which come
+  -- just before ours, when the price it shows is one it read itself after the feed's scan. Above our
+  -- block, so it isn't taken for where our prices come from. Nothing when its price is the feed's.
+  local readAt = ns.Share and ns.Share.ReadAt and ns.Share.ReadAt(link, id)
+  if readAt then tt:AddLine("From Auctionator, " .. ns.When(readAt), N[1], N[2], N[3]) end
   tt:AddLine(" ")
   -- A feed price is outdated once the next scan should have reached this PC: the game reads the
   -- feed files only when the interface loads, so the newer prices wait for a reload.
@@ -91,10 +96,6 @@ local function AddInfo(tt, link, id)
   for _, o in ipairs(E and E.OtherHouses(key) or {}) do
     row(E.HouseName(o.house) .. " auction house", Coins(o.mkt))
   end
-  -- With feed prices shared into Auctionator: says when Auctionator's own price for this item is
-  -- one it read itself after the feed's scan. Nothing when its price is the feed's.
-  local readAt = ns.Share and ns.Share.ReadAt and ns.Share.ReadAt(link, id)
-  if readAt then tt:AddLine("Auctionator read, " .. ns.When(readAt), L[1], L[2], L[3]) end
   -- One idea at most: a flip, or who uses it. Profits are per unit at today's price.
   local ok, r = pcall(M.Analyze, key)
   if ok and r then

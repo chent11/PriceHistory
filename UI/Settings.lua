@@ -58,7 +58,7 @@ if ns.Share then
     tip = "Copies the feed's lowest buyouts into Auctionator's price database at login and after a reload: every plain item, and "
       .. "random-suffix gear by suffix. Auctionator, and addons that take their prices from it, then have current prices without a scan.\n\n"
       .. "Newest wins: an item Auctionator read itself after the feed's scan (a search, a scan, the selling tab) keeps that price, "
-      .. "and its tooltip then says \"Auctionator read\" with the time.\n\n"
+      .. "and its tooltip then says \"From Auctionator\" with the time, under Auctionator's lines.\n\n"
       .. "Auctionator keeps a copied price like a scan made today, mixed with your own scans, and it can't be taken back out. "
       .. "Price History keeps using the feed, and leaves Auctionator's entries for those days out of its own charts and archive.\n\n"
       .. "Turn it on only on characters that use the feed's auction house. " .. UI.CREDIT_LINE .. ".",
