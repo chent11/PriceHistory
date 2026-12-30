@@ -16,7 +16,7 @@
 -- Newest wins, per item. PriceHistory.lua's hook on SetPrice calls S.Seen whenever Auctionator
 -- records a price itself (a search, a scan, the selling tab), and a pass leaves an item alone
 -- when that reading is newer than the feed's scan. A whole pass is skipped when your own full
--- scan is newer than the feed's.
+-- scan is newer than the feed's. S.ReadAt gives the tooltip the time of such a reading.
 --
 -- Price History doesn't read its own copies back: the day is marked with ns.MarkShared first, and
 -- the series, the archive and the Market tab leave Auctionator's entries for marked days out.
@@ -55,7 +55,8 @@ function S.Last() return last end
 
 -- Auctionator's own readings ---------------------------------------------------
 -- [Auctionator key] = when it last recorded the item itself, on this realm. Kept only while
--- sharing is on, and only for MAX_AGE: an older reading can't be newer than a scan that's copied.
+-- sharing is on, and only while the reading is newer than the feed's loaded scan: after that the
+-- next copy replaces the price, and no later scan can be older than the reading.
 local function Own(create)
   local DB = ns.GetDB()
   if not (DB and DB.own) then return nil end
@@ -71,14 +72,48 @@ function S.Seen(key)
   if t then t[key] = time() end
 end
 
+local function FeedScan()
+  local house = E and E.has and E.MAIN and E.houses[E.MAIN]
+  return house and tonumber(house.scanned) or nil
+end
+
 local function PruneOwn()
   local t = Own()
   if not t then return {} end
-  local now = time()
+  local now, scanned = time(), FeedScan()
   for k, at in pairs(t) do
-    if type(at) ~= "number" or at <= now - MAX_AGE or at > now + 300 then t[k] = nil end
+    if type(at) ~= "number" or at > now + 300 or (scanned and at <= scanned) or (not scanned and at <= now - MAX_AGE) then
+      t[k] = nil
+    end
   end
   return t
+end
+
+-- For the tooltip: when Auctionator itself read the price it shows for this item, if that was
+-- after the feed's scan, so the price is its own reading and not a copy. nil otherwise.
+function S.ReadAt(link, id)
+  if not S.On() then return nil end
+  local own, adb = Own(), ns.AucDB()
+  if not (own and adb) then return nil end
+  -- Auctionator's keys for the link, in the order its tooltip tries them: the first with a price.
+  local keys
+  local U = Auctionator and Auctionator.Utilities
+  if link and type(U) == "table" and U.DBKeyFromLink then
+    pcall(U.DBKeyFromLink, link, function(k) keys = k end)
+  end
+  if type(keys) ~= "table" or #keys == 0 then
+    id = id or (link and tonumber(string.match(link, "item:(%d+)")))
+    keys = id and { tostring(id) } or {}
+  end
+  local scanned = FeedScan()
+  for _, k in ipairs(keys) do
+    if adb[k] ~= nil then
+      local at = own[k]
+      if type(at) == "number" and (not scanned or at > scanned) then return at end
+      return nil
+    end
+  end
+  return nil
 end
 
 -- Your own last full scan: the legacy auction house's, or the modern one's scan or replicate scan.

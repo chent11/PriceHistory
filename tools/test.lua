@@ -1599,6 +1599,31 @@ local function shareTests()
   local own = DBo.own[realm]
   check(nkeys(own) == 4 and own[fresh] == scanned + 900 and own[suffixKey] == scanned + 900 and own[suffixBase] == scanned + 900 and own[older] == scanned - 600,
     "while sharing is on, the time of each of Auctionator's own readings is noted")
+  -- The tooltip says so, with the time and no price, and says nothing for a price that is the feed's.
+  local function tipLine(id)
+    local found
+    GameTooltip.lines = { "Item" }
+    tooltipCB(GameTooltip, { id = id })
+    for _, l in ipairs(GameTooltip.lines) do
+      if l:find("Auctionator read", 1, true) then found = l end
+    end
+    return found
+  end
+  local readLine = "Auctionator read, today " .. date("%H:%M", scanned + 900)
+  tipLine(tonumber(fresh)); tip()
+  check(tipLine(tonumber(fresh)) == readLine, "the tooltip of an item Auctionator read after the feed's scan says so, with the time and no price")
+  check(tipLine(tonumber(older)) == nil and tipLine(13463) == nil, "an item it read before the scan, or never, gets no such line")
+  -- A suffix item: Auctionator's tooltip shows the first of its keys that has a price.
+  local suffixLink = "item:" .. suffixBase .. string.rep(":", 12) .. "1:1"
+  local linkKeys = { suffixKey, suffixBase }
+  Auctionator.Utilities.DBKeyFromLink = function(_, cb) cb(linkKeys) end
+  check(S.ReadAt(suffixLink, tonumber(suffixBase)) == scanned + 900, "a suffix item goes by Auctionator's own key for the link")
+  linkKeys = { "gr:" .. suffixBase .. ":99999", suffixBase }
+  check(S.ReadAt(suffixLink, tonumber(suffixBase)) == scanned + 900, "or by the item's key when Auctionator has no price for the suffix")
+  adb.db[older] = { l = {}, h = { [T] = 1 }, a = {}, m = 1 }
+  linkKeys = { older, suffixBase }
+  check(S.ReadAt(suffixLink, tonumber(suffixBase)) == nil, "and not by a later key when the price it shows is an earlier key's")
+  Auctionator.Utilities.DBKeyFromLink = nil
   AUC.setPrice = 0
   S.Run(); RunTimers()
   r = S.Last()
@@ -1606,22 +1631,31 @@ local function shareTests()
   check(adb.db[fresh].m == 777 and adb.db[suffixKey].m == 888 and adb.db[suffixBase].m == 888 and nkeys(adb.db[fresh].h) == 1 and adb.db[fresh].h[T] == 777,
     "they keep Auctionator's own price and history")
   check(adb.db[older].m == X.Snap(X.MAIN, tonumber(older)).minp, "the one read before the scan takes the feed's newer price")
-  check(nkeys(DBo.own[realm]) == 4, "and the copies still aren't noted as own readings")
+  check(nkeys(DBo.own[realm]) == 3 and DBo.own[realm][older] == nil, "that reading is forgotten, and the copies still aren't noted as own readings")
+  check(tipLine(tonumber(fresh)) == readLine, "the tooltip line stays after the pass")
   toggle, line = settingsLines()
   print("    " .. tostring(line))
   check(line ~= nil and line:find("; 3 left alone, read by Auctionator since", 1, true) ~= nil, "the settings page counts the ones left alone")
   -- The next feed scan is newer than those readings.
   house.scanned = scanned + 3600
   at(3600 + 600)
+  check(tipLine(tonumber(fresh)) == nil, "once a newer feed scan is loaded the tooltip line goes")
   S.Run(); RunTimers()
   r = S.Last()
   check(r.kept == 0 and adb.db[fresh].m == X.Snap(X.MAIN, tonumber(fresh)).minp and adb.db[suffixKey].m == per[suffixKey][1] and adb.db[suffixBase].m == base[tonumber(suffixBase)][1],
     "a feed scan newer than the readings replaces them")
-  check(nkeys(DBo.own[realm]) == 4, "readings are kept while they could still be newer than a scan")
+  check(nkeys(DBo.own[realm]) == 0, "and the readings it has overtaken are forgotten")
+  -- A feed that has stopped: a reading newer than its old scan is kept and shown, whatever its age.
   house.scanned = scanned
-  at(4 * 3600 + 300)
+  at(4 * 3600); adb:SetPrice(fresh, 777, 5)
+  at(8 * 3600)
   S.Run()
-  check((why() or ""):find("over 3 hours old", 1, true) ~= nil and nkeys(DBo.own[realm]) == 0, "and dropped after 3 hours, also by a pass that copies nothing")
+  check((why() or ""):find("over 3 hours old", 1, true) ~= nil and DBo.own[realm][fresh] == scanned + 4 * 3600 and S.ReadAt(nil, tonumber(fresh)) == scanned + 4 * 3600,
+    "a reading newer than a stale feed's scan is kept, by a pass that copies nothing too")
+  house.scanned = nil
+  S.Run()
+  check(why() == "the feed doesn't say when it was scanned" and nkeys(DBo.own[realm]) == 0, "without a scan time, readings are dropped after 3 hours")
+  house.scanned = scanned
   at(1800)
   -- A database Auctionator made anew (its reset command) is hooked again by the next pass.
   local old = Auctionator.Database
@@ -1646,8 +1680,13 @@ local function shareTests()
   resetDB(); AUC.setPrice = 0
   adb:SetPrice(fresh, 777, 5)
   check(nkeys(DBo.own[realm]) == 1, "(a reading is noted again on the first realm)")
+  check(S.ReadAt(nil, tonumber(fresh)) ~= nil, "(and shows in the tooltip)")
+  DBo.opts.share[realm] = nil
+  check(S.ReadAt(nil, tonumber(fresh)) == nil, "not while sharing is off for the realm, even with a noted reading left over")
+  DBo.opts.share[realm] = true
   shareDef.set(false)
   check(not S.On() and nkeys(DBo.opts.share) == 0 and S.Last() == nil and DBo.own[realm] == nil, "switching it off clears the setting and the noted readings")
+  check(S.ReadAt(nil, tonumber(fresh)) == nil, "and the tooltip line with them")
   AUC.setPrice = 0
   ns.Fire("LOGIN"); RunTimers()
   check(AUC.setPrice == 0 and ns.SharedDays()[today] == true, "nothing is copied once it's off, and the copied days stay marked")

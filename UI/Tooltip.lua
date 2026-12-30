@@ -91,6 +91,10 @@ local function AddInfo(tt, link, id)
   for _, o in ipairs(E and E.OtherHouses(key) or {}) do
     row(E.HouseName(o.house) .. " auction house", Coins(o.mkt))
   end
+  -- With feed prices shared into Auctionator: says when Auctionator's own price for this item is
+  -- one it read itself after the feed's scan. Nothing when its price is the feed's.
+  local readAt = ns.Share and ns.Share.ReadAt and ns.Share.ReadAt(link, id)
+  if readAt then tt:AddLine("Auctionator read, " .. ns.When(readAt), L[1], L[2], L[3]) end
   -- One idea at most: a flip, or who uses it. Profits are per unit at today's price.
   local ok, r = pcall(M.Analyze, key)
   if ok and r then
