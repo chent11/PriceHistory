@@ -45,7 +45,7 @@ The data layer (`PriceHistory.lua`, `Extra.lua`, `Market.lua`, `Craft.lua`) has 
 The interface is one app frame (`UI.app`) that moves between three hosts: the standalone window (`PriceHistoryFrame`), the same window docked to the auction house's right edge, and Auctionator's auction house tab (`PriceHistoryAHTab`). It's built on first open and lays itself out from its own size, so every host gets the same features; under 900 pixels wide the rail shows icons only.
 
 To add a feature, register it instead of editing the shell:
-- a list: `UI.RegisterView{ id, label, icon, order, fetch, filters, actions, tip, empty, badge }` (fields are documented in `UI\Core.lua`). Rows are items by `key`; a row without a key is a recipe row (`recipe`, `nameText`, `iconTex`, `title`), opened with `UI.SelectRecipe`
+- a list: `UI.RegisterView{ id, label, icon, order, fetch, filters, actions, tip, rowTip, empty, badge }` (fields are documented in `UI\Core.lua`). Rows are items by `key`; a row without a key is a recipe row (`recipe`, `nameText`, `iconTex`, `title`), opened with `UI.SelectRecipe`
 - an item page tab: `UI.RegisterDetailTab{ id, label, order, build, shown }`; sheet tabs fill a `UI.Sheet` with `Heading`, `Row`, `Text` and `Meter`
 - a setting: `UI.RegisterSetting{ section, sectionOrder, kind, label, get, set, choices, run, text }`
 

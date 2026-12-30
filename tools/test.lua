@@ -1012,6 +1012,16 @@ print("== Bags view")
 SlashCmdList.PRICEHISTORY("bags")
 print("  status:", UI.listPane.status:GetText())
 rows(5)
+-- Bags describes itself with a text `tip` and has no row tooltip of its own: hovering a row must not call the text.
+check(UI.list.rows[1].item ~= nil and type(UI.viewById.bags.tip) == "string", "the Bags view has a row to hover and a text tip")
+UI.list.rows[1].scripts.OnEnter(UI.list.rows[1])
+print("  row 1 tooltip:")
+tip()
+check(GameTooltip.lines[#GameTooltip.lines] == "Right-click for options", "hovering a Bags row shows its tooltip")
+for _, v in ipairs(UI.views) do
+  check(type(v.tip) == "string" and (v.rowTip == nil or type(v.rowTip) == "function"),
+    "view " .. v.id .. ": tip is text for the rail, rowTip a function")
+end
 
 print("== Watchlist and recent")
 UI.ToggleWatch("13463")

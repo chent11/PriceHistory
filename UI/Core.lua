@@ -75,7 +75,8 @@ function UI.SetOpt(k, v) local db = ns.GetDB(); if db then db.opts[k] = v end en
 --   fetch(ctx) -> items, status   items: { key, right, right2, sub, data }; nil items = still loading
 --   filters = { control defs }    shown in the list toolbar (see Window.lua, Toolbar)
 --   actions = { { text, tip, run(items), shown() } }
---   tip(tt, item)                 extra tooltip lines for a row
+--   tip                           text: what the list is, in the rail tooltip (icon rail only)
+--   rowTip(tt, item)              extra tooltip lines for a row
 --   empty                         text, or function returning text, when there are no items
 --   rowMenu(item, add)            extra right-click menu entries
 -- An item without a key is a recipe row (an enchant makes no item): it carries
