@@ -171,12 +171,19 @@ Auctionator only knows the prices from your own scans, and other addons (craftin
 
 Umbral Market's data is free on two conditions: credit "Data by Umbral Market" wherever its prices appear, and never resell or republish it. That's why the feed's `Data.lua` and `DataExtra.lua` aren't in this repo.
 
+## For other addons
+
+Price History leaves one global, `PriceHistoryAPI`:
+
+- `PriceHistoryAPI.Sales(itemID)` returns how many of the item sell a day across the region and the share of its auctions that sell (0 to 1). It returns nothing when the feed has no figure, or while the price data is set to your Auctionator scans.
+- `PriceHistoryAPI.Credit()` returns the credit line ("Data by Umbral Market ..."). An addon that shows those figures must show it with them.
+
 ## Project layout
 
 | Path | What |
 | --- | --- |
 | `PriceHistory.lua` | Data access, robust prices, names and search, archive and game events (no interface) |
-| `Extra.lua` | Reads `DataExtra.lua` |
+| `Extra.lua` | Reads `DataExtra.lua`; offers `PriceHistoryAPI` to other addons |
 | `Share.lua` | Optional: copies the feed's lowest buyouts into Auctionator's price database |
 | `Market.lua` | Categories, liquidity, demand outlook, flips, cross-house flips, crafting and posting advice |
 | `Craft.lua` | Craft estimates: reagent costs now and usually, enchant prices and craft-or-buy verdicts |

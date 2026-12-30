@@ -1220,8 +1220,29 @@ for _, r in ipairs(ns.Market.Ideas()) do
 end
 print("  cross-house ideas:", arbs)
 
+print("== PriceHistoryAPI: sold per day for other addons")
+check(type(PriceHistoryAPI) == "table" and type(PriceHistoryAPI.Sales) == "function" and type(PriceHistoryAPI.Credit) == "function",
+  "PriceHistoryAPI offers Sales and Credit")
+check(PriceHistoryAPI.Sales(nil) == nil and PriceHistoryAPI.Sales(-1) == nil and PriceHistoryAPI.Sales("no item") == nil,
+  "Sales gives nothing for no item and for one the feed doesn't know")
+do
+  local t = ns.Extra.TSM(13463)
+  local sold, rate = PriceHistoryAPI.Sales(13463)
+  if t then
+    check(sold == t.sold and rate == t.rate and sold >= 0 and rate >= 0 and rate <= 1, "Sales gives the feed's sold per day and share of auctions that sell")
+    check(PriceHistoryAPI.Sales("13463") == t.sold, "Sales takes the item id as text too")
+    check(ns.CREDIT ~= nil and PriceHistoryAPI.Credit() == ns.CREDIT, "Credit gives the feed's credit line")
+    print("  Dreamfoil:", sold, "a day,", rate, "of auctions sell;", PriceHistoryAPI.Credit())
+  else
+    check(not EXTRA, "TSM's region sales are in DataExtra.lua")
+    check(sold == nil and PriceHistoryAPI.Credit() == nil, "Sales and Credit give nothing without the feed's figures")
+  end
+end
+
 print("== Auctionator mode hides external data")
 SlashCmdList.PRICEHISTORY("source auctionator")
+check(PriceHistoryAPI.Sales(13463) == nil and PriceHistoryAPI.Credit() == nil,
+  "PriceHistoryAPI gives nothing while the price data is your Auctionator scans")
 print("  TSM:", tostring(ns.Extra.TSM(13463)), " other houses:", #ns.Extra.OtherHouses("13463"))
 UI.Open("13463")
 print("  overlays in Auctionator mode:", ov.chart.spec.overlays and #ov.chart.spec.overlays or 0, " source button:", UI.header.source.value)

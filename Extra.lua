@@ -385,3 +385,23 @@ end
 
 E.src = X.src
 E.base, E.n = X.base, X.n
+
+-- For other addons -------------------------------------------------------------
+-- The one global this file leaves behind: the rest of the addon is private to its own files.
+-- CraftFlip ranks crafts by how fast the product sells.
+--   PriceHistoryAPI.Sales(itemID)  how many sell a day across the region and the share of auctions
+--                                  that sell (0 to 1): TSM's region sales, as E.TSM gives them.
+--                                  Nothing when the feed has no figure for the item, or while the
+--                                  price data is your Auctionator scans (E.Active).
+--   PriceHistoryAPI.Credit()       the credit line to show wherever those figures appear
+--                                  ("Data by Umbral Market ..."), or nil when Sales gives nothing.
+PriceHistoryAPI = type(PriceHistoryAPI) == "table" and PriceHistoryAPI or {}
+
+function PriceHistoryAPI.Sales(id)
+  local t = E.TSM(tonumber(id))
+  if t then return t.sold, t.rate end
+end
+
+function PriceHistoryAPI.Credit()
+  return E.Active() and ns.CREDIT or nil
+end
