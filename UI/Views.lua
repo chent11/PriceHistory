@@ -268,7 +268,7 @@ UI.RegisterView({
     if not (ns.AucDB() or ns.UseFeed()) then return "No price data loaded yet." end
     return "No flips match your filters.\n\nTry a lower value, profit or liquidity filter."
   end,
-  tip = function(tt, it) if it.data then UI.FlipTip(tt, it.data) end end,
+  rowTip = function(tt, it) if it.data then UI.FlipTip(tt, it.data) end end,
   actions = {
     { text = "Shopping list", tip = "Send these ideas to an Auctionator shopping list called \"Price History flips\", each capped at its buy-under price. Cross-house buys on the neutral house are left out.",
       shown = function() return UI.CanExport() end,
@@ -357,7 +357,7 @@ UI.RegisterView({
     if UI.Opt("craftMine") then return "No profitable crafts in your professions with these filters.\n\nTry All recipes, or lower the profit or liquidity filter." end
     return "No profitable crafts match your filters."
   end,
-  tip = function(tt, it)
+  rowTip = function(tt, it)
     if not it.data then return end
     if it.data.parts and it.data.kind then UI.EstimateTip(tt, it.data) else UI.CraftTip(tt, it.data) end
   end,
@@ -417,7 +417,7 @@ UI.RegisterView({
     if UI.Opt("enchantMine") then return "No enchants at your Enchanting skill.\n\nPick All to see every enchant." end
     return "No enchants match these filters."
   end,
-  tip = function(tt, it) if it.data then UI.EstimateTip(tt, it.data) end end,
+  rowTip = function(tt, it) if it.data then UI.EstimateTip(tt, it.data) end end,
   rowMenu = RecipeMenu,
 })
 
@@ -484,7 +484,7 @@ UI.RegisterView({
     return items, "~" .. ns.Short(total) .. (missing > 0 and ("+" .. missing .. "?") or "") .. "  ·  " .. raid.name .. ", " .. hrs .. ", " .. raid.bosses .. (raid.bosses == 1 and " boss" or " bosses")
   end,
   empty = "No kit for this spec.",
-  tip = function(tt, it)
+  rowTip = function(tt, it)
     local l = it.data
     if not l then return end
     local spec = RaidSpec()
