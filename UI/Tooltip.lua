@@ -73,7 +73,8 @@ local function AddInfo(tt, link, id)
   if DB.opts.tipSource and ns.Share and ns.Share.Source then
     local src, at, day = ns.Share.Source(link, id)
     if src then
-      tt:AddLine((src == "feed" and "from PriceHistory's feed, " or "from Auctionator, ") .. ns.When(at, day), N[1], N[2], N[3])
+      -- No time for the feed: it's the scan our own header shows two lines down.
+      tt:AddLine(src == "feed" and "from PriceHistory's feed" or ("from Auctionator, " .. ns.When(at, day)), N[1], N[2], N[3])
     end
   end
   tt:AddLine(" ")

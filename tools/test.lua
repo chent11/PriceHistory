@@ -1665,7 +1665,12 @@ local function shareTests()
     "they keep Auctionator's own price and history")
   check(adb.db[older].m == X.Snap(X.MAIN, tonumber(older)).minp, "the one read before the scan takes the feed's newer price")
   print("    " .. tostring(tipLine(tonumber(older))))
-  check(tipLine(tonumber(older)) == "from PriceHistory's feed, today " .. date("%H:%M", scanned), "and its tooltip says the price is from the feed, with the scan's time")
+  check(tipLine(tonumber(older)) == "from PriceHistory's feed", "and its tooltip says the price is from the feed, without a time")
+  do
+    local tl = GameTooltip.lines
+    check(tl[3] == "from PriceHistory's feed" and tl[5]:find("per unit · today " .. date("%H:%M", scanned), 1, true) ~= nil,
+      "the scan's time is in the Price History header two lines down")
+  end
   do
     local _, pos = tipLine(tonumber(older))
     local c = pos and GameTooltip.rgb[pos]
@@ -1674,7 +1679,7 @@ local function shareTests()
     check(tipLine(tonumber(older)) == nil, "a reading that replaces the copy ends the feed note")
     DBo.own[realm][older] = nil
     S.Run(); RunTimers() -- back to the state after the pass
-    check(S.Last().kept == 3 and tipLine(tonumber(older)) == "from PriceHistory's feed, today " .. date("%H:%M", scanned), "until the next pass copies it again")
+    check(S.Last().kept == 3 and tipLine(tonumber(older)) == "from PriceHistory's feed", "until the next pass copies it again")
     AUC.setPrice = expect + perN - 3
   end
   check(nkeys(DBo.own[realm]) == 3 and DBo.own[realm][older] == nil, "that reading is forgotten, and the copies still aren't noted as own readings")
@@ -1682,7 +1687,7 @@ local function shareTests()
   -- Only while the price data is the feed. On "Your Auctionator scans" the feature rests: nothing
   -- is copied and no note shows; back on the feed a pass runs and the notes return.
   do
-    local feedLine = "from PriceHistory's feed, today " .. date("%H:%M", scanned)
+    local feedLine = "from PriceHistory's feed"
     AUC.setPrice = 0
     check(ns.SetSource("auctionator") and not ns.UseFeed(), "the price data setting is switched to your Auctionator scans")
     RunTimers()
