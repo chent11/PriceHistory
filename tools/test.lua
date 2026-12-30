@@ -1603,18 +1603,27 @@ local function shareTests()
   local own = DBo.own[realm]
   check(nkeys(own) == 4 and own[fresh] == scanned + 900 and own[suffixKey] == scanned + 900 and own[suffixBase] == scanned + 900 and own[older] == scanned - 600,
     "while sharing is on, the time of each of Auctionator's own readings is noted")
-  -- The tooltip says so in a grey note under Auctionator's own lines and above the Price History
-  -- block, with the time and no price, and says nothing for a price that is the feed's.
+  -- The tooltip says where Auctionator's price is from in a grey note under Auctionator's own lines
+  -- and above the Price History block, with the time and no price: its own reading, or the feed.
   local function tipLine(id)
     local found, pos
     GameTooltip.lines = { "Item", "Auction  ||  7s 77c" } -- the game's and Auctionator's lines come first
     tooltipCB(GameTooltip, { id = id })
     for i, l in ipairs(GameTooltip.lines) do
-      if l:find("From Auctionator", 1, true) then found, pos = l, i end
+      if l:find("^from ") then found, pos = l, i end
     end
     return found, pos
   end
-  local readLine = "From Auctionator, today " .. date("%H:%M", scanned + 900)
+  local readLine = "from Auctionator, today " .. date("%H:%M", scanned + 900)
+  -- The note is a setting, off by default.
+  do
+    local def
+    for _, d in ipairs(UI.settings) do if d.section == "Tooltips" and d.order == 20 then def = d end end
+    check(def ~= nil and def.kind == "toggle" and def.get() == false and DBo.opts.tipSource == nil and tipLine(tonumber(fresh)) == nil,
+      "showing where Auctionator's price is from is a setting, off by default: no note")
+    def.set(true)
+    check(def.get() == true and DBo.opts.tipSource == true, "switched on in the settings")
+  end
   tipLine(tonumber(fresh)); tip()
   local noteLine, notePos = tipLine(tonumber(fresh))
   check(noteLine == readLine, "the tooltip of an item Auctionator read after the feed's scan says so, with the time and no price")
@@ -1625,7 +1634,17 @@ local function shareTests()
     check(c ~= nil and c[1] == c[2] and c[2] == c[3] and c[1] < 0.8, "the note is grey, not a label of the block")
     check(not table.concat(tl, "\n", 5):find("Auctionator", 1, true), "the Price History block itself no longer names Auctionator")
   end
-  check(tipLine(tonumber(older)) == nil and tipLine(13463) == nil, "an item it read before the scan, or never, gets no such line")
+  -- A price that is neither a reading after the scan nor a copy made since: Auctionator's own when
+  -- it last recorded the item on a day without copies, and not said when that day has copies.
+  print("    " .. tostring(tipLine(tonumber(older))) .. " / " .. tostring(tipLine(13463)))
+  check(tipLine(tonumber(older)) == nil, "an item it read before the scan, on a day with copies, gets no note: it can't be told")
+  do
+    local keep = adb.db[older]
+    adb.db[older] = { l = {}, h = { [tostring(today - 30)] = 5, [tostring(today - 40)] = 6 }, a = {}, m = 5 }
+    check(tipLine(tonumber(older)) == "from Auctionator, " .. ns.When(nil, today - 30),
+      "an older price from a day without copies is Auctionator's own, with the day")
+    adb.db[older] = keep
+  end
   -- A suffix item: Auctionator's tooltip shows the first of its keys that has a price.
   local suffixLink = "item:" .. suffixBase .. string.rep(":", 12) .. "1:1"
   local linkKeys = { suffixKey, suffixBase }
@@ -1644,6 +1663,19 @@ local function shareTests()
   check(adb.db[fresh].m == 777 and adb.db[suffixKey].m == 888 and adb.db[suffixBase].m == 888 and nkeys(adb.db[fresh].h) == 1 and adb.db[fresh].h[T] == 777,
     "they keep Auctionator's own price and history")
   check(adb.db[older].m == X.Snap(X.MAIN, tonumber(older)).minp, "the one read before the scan takes the feed's newer price")
+  print("    " .. tostring(tipLine(tonumber(older))))
+  check(tipLine(tonumber(older)) == "from PriceHistory's feed, today " .. date("%H:%M", scanned), "and its tooltip says the price is from the feed, with the scan's time")
+  do
+    local _, pos = tipLine(tonumber(older))
+    local c = pos and GameTooltip.rgb[pos]
+    check(pos == 3 and c ~= nil and c[1] == c[2] and c[2] == c[3] and c[1] < 0.8, "in the same place and grey")
+    at(-300); adb:SetPrice(older, 4321, 1); at(1800) -- a reading of Auctionator's, timed before the scan
+    check(tipLine(tonumber(older)) == nil, "a reading that replaces the copy ends the feed note")
+    DBo.own[realm][older] = nil
+    S.Run(); RunTimers() -- back to the state after the pass
+    check(S.Last().kept == 3 and tipLine(tonumber(older)) == "from PriceHistory's feed, today " .. date("%H:%M", scanned), "until the next pass copies it again")
+    AUC.setPrice = expect + perN - 3
+  end
   check(nkeys(DBo.own[realm]) == 3 and DBo.own[realm][older] == nil, "that reading is forgotten, and the copies still aren't noted as own readings")
   check(tipLine(tonumber(fresh)) == readLine, "the tooltip line stays after the pass")
   toggle, line = settingsLines()
@@ -1653,6 +1685,7 @@ local function shareTests()
   house.scanned = scanned + 3600
   at(3600 + 600)
   check(tipLine(tonumber(fresh)) == nil, "once a newer feed scan is loaded the tooltip line goes")
+  DBo.opts.tipSource = nil -- back to the default
   S.Run(); RunTimers()
   r = S.Last()
   check(r.kept == 0 and adb.db[fresh].m == X.Snap(X.MAIN, tonumber(fresh)).minp and adb.db[suffixKey].m == per[suffixKey][1] and adb.db[suffixBase].m == base[tonumber(suffixBase)][1],

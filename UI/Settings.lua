@@ -58,7 +58,7 @@ if ns.Share then
     tip = "Copies the feed's lowest buyouts into Auctionator's price database at login and after a reload: every plain item, and "
       .. "random-suffix gear by suffix. Auctionator, and addons that take their prices from it, then have current prices without a scan.\n\n"
       .. "Newest wins: an item Auctionator read itself after the feed's scan (a search, a scan, the selling tab) keeps that price, "
-      .. "and its tooltip then says \"From Auctionator\" with the time, under Auctionator's lines.\n\n"
+      .. "and the tooltip can say which its price is (Tooltips, below).\n\n"
       .. "Auctionator keeps a copied price like a scan made today, mixed with your own scans, and it can't be taken back out. "
       .. "Price History keeps using the feed, and leaves Auctionator's entries for those days out of its own charts and archive.\n\n"
       .. "Turn it on only on characters that use the feed's auction house. " .. UI.CREDIT_LINE .. ".",
@@ -88,6 +88,14 @@ end
 Reg("Tooltips", 20, { kind = "toggle", order = 10, label = "Show prices in item tooltips",
   tip = "Per unit: market price, 14-day median, units listed and sold per day, other houses' prices and a flip hint",
   get = function() return UI.Opt("tooltip") end, set = function(v) UI.SetOpt("tooltip", v) end })
+-- Off by default: only of use with feed prices shared into Auctionator (Data, above).
+if ns.Share then
+  Reg("Tooltips", 20, { kind = "toggle", order = 20, label = "Show where Auctionator's price is from",
+    tip = "While feed prices are shared with Auctionator (Data, above): a grey note under Auctionator's own tooltip lines, with the time. "
+      .. "\"from PriceHistory's feed\" for a price copied from the feed's scan, \"from Auctionator\" for one Auctionator read itself. "
+      .. "Needs the prices in item tooltips, above.",
+    get = function() return UI.Opt("tipSource") and true or false end, set = function(v) UI.SetOpt("tipSource", v and true or nil) end })
+end
 
 -- Auction house -----------------------------------------------------------------------------------
 Reg("Auction house", 30, { kind = "toggle", order = 10, label = "Dock the window beside the auction house",

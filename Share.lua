@@ -16,7 +16,7 @@
 -- Newest wins, per item. PriceHistory.lua's hook on SetPrice calls S.Seen whenever Auctionator
 -- records a price itself (a search, a scan, the selling tab), and a pass leaves an item alone
 -- when that reading is newer than the feed's scan. A whole pass is skipped when your own full
--- scan is newer than the feed's. S.ReadAt gives the tooltip the time of such a reading.
+-- scan is newer than the feed's. S.Source tells the tooltip which of the two a shown price is.
 --
 -- Price History doesn't read its own copies back: the day is marked with ns.MarkShared first, and
 -- the series, the archive and the Market tab leave Auctionator's entries for marked days out.
@@ -40,6 +40,7 @@ S.WAIT = 10              -- seconds a pass waits for Auctionator's suffix names 
 local ticker          -- the running pass
 local last            -- the last pass: { n, suffixed, kept, scanned, why, noNames }
 local writing = false -- a SetPrice call of ours is running, not one of Auctionator's own readings
+local copied = {}     -- [Auctionator key] = the price a pass of this session copied, for S.Source
 
 local function Flags()
   local DB = ns.GetDB()
@@ -67,7 +68,9 @@ local function Own(create)
 end
 
 function S.Seen(key)
-  if writing or type(key) ~= "string" or not S.On() then return end
+  if writing or type(key) ~= "string" then return end
+  copied[key] = nil -- Auctionator's own reading has replaced the copy
+  if not S.On() then return end
   local t = Own(true)
   if t then t[key] = time() end
 end
@@ -89,13 +92,11 @@ local function PruneOwn()
   return t
 end
 
--- For the tooltip: when Auctionator itself read the price it shows for this item, if that was
--- after the feed's scan, so the price is its own reading and not a copy. nil otherwise.
-function S.ReadAt(link, id)
-  if not S.On() then return nil end
-  local own, adb = Own(), ns.AucDB()
-  if not (own and adb) then return nil end
-  -- Auctionator's keys for the link, in the order its tooltip tries them: the first with a price.
+-- The key whose price Auctionator's tooltip shows for this item, and its entry: the first of
+-- Auctionator's keys for the link that has a price, in the order its tooltip tries them.
+local function ShownKey(link, id)
+  local adb = ns.AucDB()
+  if not adb then return nil end
   local keys
   local U = Auctionator and Auctionator.Utilities
   if link and type(U) == "table" and U.DBKeyFromLink then
@@ -105,14 +106,43 @@ function S.ReadAt(link, id)
     id = id or (link and tonumber(string.match(link, "item:(%d+)")))
     keys = id and { tostring(id) } or {}
   end
-  local scanned = FeedScan()
   for _, k in ipairs(keys) do
-    if adb[k] ~= nil then
-      local at = own[k]
-      if type(at) == "number" and (not scanned or at > scanned) then return at end
-      return nil
-    end
+    if adb[k] ~= nil then return k, adb[k] end
   end
+  return nil
+end
+
+-- When Auctionator itself read the price it shows for this item, if that was after the feed's
+-- scan, so the price is its own reading and not a copy. nil otherwise.
+function S.ReadAt(link, id)
+  if not S.On() then return nil end
+  local own = Own()
+  local k = own and ShownKey(link, id)
+  local at, scanned = k and own[k], FeedScan()
+  if type(at) == "number" and (not scanned or at > scanned) then return at end
+  return nil
+end
+
+-- For the tooltip, while sharing is on: where the price Auctionator shows for this item is from.
+--   "own", time        Auctionator read it itself, after the feed's scan
+--   "feed", time       a pass of this session copied it from the feed's scan of that time
+--   "own", nil, day    neither, and Auctionator last recorded the item on a day without copies
+-- nil when that can't be told: an older price from a day that has copies.
+function S.Source(link, id)
+  if not S.On() then return nil end
+  local at = S.ReadAt(link, id)
+  if at then return "own", at end
+  local k, d = ShownKey(link, id)
+  if not k or type(d) ~= "table" then return nil end
+  local scanned = FeedScan() -- the feed files load once a session, so every pass copied this scan
+  if scanned and copied[k] ~= nil and d.m == copied[k] then return "feed", scanned end
+  local newest
+  for day in pairs(type(d.h) == "table" and d.h or {}) do
+    day = tonumber(day)
+    if day and (not newest or day > newest) then newest = day end
+  end
+  local shared = ns.SharedDays and ns.SharedDays()
+  if newest and not (shared and shared[newest]) then return "own", nil, newest end
   return nil
 end
 
@@ -208,6 +238,7 @@ function S.Run()
       end
     end
     n = n + 1
+    copied[key] = price
     return true
   end
 
@@ -310,6 +341,7 @@ function S.Set(on)
   else
     if ticker then ticker:Cancel(); ticker = nil end
     last = nil
+    wipe(copied)
     local DB = ns.GetDB()
     if DB and DB.own then DB.own[ns.RealmKey()] = nil end
     ns.Fire("SHARED", 0)
