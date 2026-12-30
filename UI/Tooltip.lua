@@ -37,9 +37,20 @@ local function BodyFont(tt, from)
   end
 end
 
+-- The link of the item a tooltip is for. On a recipe (a blueprint, pattern, plan, formula) the
+-- tooltip's own GetItem gives the link of the item the recipe makes, while the id the game passes is
+-- the recipe's. The id is the item hovered, so a link for another item gives way to the recipe's own
+-- (nil while the game hasn't loaded it; the id alone finds the prices then).
+local function OwnLink(link, id)
+  if not (link and id) then return link end
+  if tonumber(string.match(link, "item:(%d+)")) == id then return link end
+  return GetItemInfo and select(2, GetItemInfo(id)) or nil
+end
+
 local function AddInfo(tt, link, id)
   local DB = ns.GetDB()
   if not (DB and DB.opts.tooltip) then return end
+  link = OwnLink(link, id)
   local key = ns.KeyFor(link, id)
   if not key then return end
   local s = ns.Series(key)
