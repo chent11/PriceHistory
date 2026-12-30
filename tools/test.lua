@@ -1701,6 +1701,17 @@ local function shareTests()
     check(tl[3] == "from PriceHistory's feed" and tl[5]:find("per unit · today " .. date("%H:%M", scanned), 1, true) ~= nil,
       "the scan's time is in the Price History header two lines down")
   end
+  do -- with the feed's next scan due: the note stays, and the header's time is marked
+    local D, nxt0 = ns.Data, ns.Data.next
+    D.next = time() - 1
+    local noteLine = tipLine(tonumber(older))
+    local tl = GameTooltip.lines
+    D.next = nxt0
+    print("    " .. tostring(tl[5]))
+    check(noteLine == "from PriceHistory's feed" and tl[3] == noteLine
+      and tl[5]:find("per unit · today " .. date("%H:%M", scanned) .. " " .. UI.ORANGE .. "(outdated)|r", 1, true) ~= nil,
+      "once the next scan is due, the note stays and the header's time is marked outdated")
+  end
   do
     local _, pos = tipLine(tonumber(older))
     local c = pos and GameTooltip.rgb[pos]
