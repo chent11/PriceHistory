@@ -24,7 +24,10 @@
 -- It's switched on per realm and faction, because Auctionator keeps one database for each. A pass
 -- runs at login, after a reload and when the option is switched on, and only when the feed's own
 -- house is this character's faction and its scan is recent.
--- Feed price data, so nothing is copied while the Umbral source is off (E.Active).
+-- Feed price data, so the whole feature rests while the price data setting is on your Auctionator
+-- scans (E.Active): nothing is copied, a running pass stops, and the tooltip note isn't shown.
+-- Auctionator's own readings are still noted then, so a later pass doesn't replace a newer one.
+-- Switching the setting back starts a pass.
 
 local ADDON, ns = ...
 local E = ns.Extra
@@ -52,6 +55,8 @@ function S.On()
   return f and f[ns.RealmKey()] and true or false
 end
 function S.Running() return ticker ~= nil end
+local OFF_SOURCE = "the price data setting is on your Auctionator scans"
+local function FeedOn() return E and E.Active and E.Active() and true or false end
 function S.Last() return last end
 
 -- Auctionator's own readings ---------------------------------------------------
@@ -115,7 +120,7 @@ end
 -- When Auctionator itself read the price it shows for this item, if that was after the feed's
 -- scan, so the price is its own reading and not a copy. nil otherwise.
 function S.ReadAt(link, id)
-  if not S.On() then return nil end
+  if not (S.On() and FeedOn()) then return nil end
   local own = Own()
   local k = own and ShownKey(link, id)
   local at, scanned = k and own[k], FeedScan()
@@ -129,7 +134,7 @@ end
 --   "own", nil, day    neither, and Auctionator last recorded the item on a day without copies
 -- nil when that can't be told: an older price from a day that has copies.
 function S.Source(link, id)
-  if not S.On() then return nil end
+  if not (S.On() and FeedOn()) then return nil end
   local at = S.ReadAt(link, id)
   if at then return "own", at end
   local k, d = ShownKey(link, id)
@@ -165,7 +170,7 @@ function S.Blocked()
   end
   local house = E and E.has and E.MAIN and E.houses[E.MAIN]
   if not house then return "the feed app's data isn't loaded" end
-  if not E.Active() then return "the price data setting is on your Auctionator scans" end
+  if not E.Active() then return OFF_SOURCE end
   local faction = UnitFactionGroup and UnitFactionGroup("player")
   if type(faction) ~= "string" or string.lower(faction) ~= house.faction then
     return "the feed is for " .. (house.label or E.HouseName(E.MAIN)) .. ", not this character's faction"
@@ -260,6 +265,7 @@ function S.Run()
 
   local function Step()
     if done then return end
+    if not FeedOn() then Stop(OFF_SOURCE); return end -- the setting was switched mid-pass
     local budget = CHUNK
     -- Plain items.
     while budget > 0 and i <= #ids do
@@ -349,3 +355,5 @@ function S.Set(on)
 end
 
 ns.On("LOGIN", function() S.Run() end)
+-- The price data setting: off the feed, the result says why nothing is copied; back on it, a pass.
+ns.On("SOURCE_CHANGED", function() if S.On() then S.Run() end end)

@@ -61,6 +61,7 @@ if ns.Share then
       .. "and the tooltip can say which its price is (Tooltips, below).\n\n"
       .. "Auctionator keeps a copied price like a scan made today, mixed with your own scans, and it can't be taken back out. "
       .. "Price History keeps using the feed, and leaves Auctionator's entries for those days out of its own charts and archive.\n\n"
+      .. "Only while Price data (above) is Umbral Market: on your Auctionator scans nothing is copied and the tooltip note isn't shown. "
       .. "Turn it on only on characters that use the feed's auction house. " .. UI.CREDIT_LINE .. ".",
     get = function() return ns.Share.On() end,
     set = function(v) ns.Share.Set(v) end })
@@ -91,7 +92,7 @@ Reg("Tooltips", 20, { kind = "toggle", order = 10, label = "Show prices in item 
 -- Off by default: only of use with feed prices shared into Auctionator (Data, above).
 if ns.Share then
   Reg("Tooltips", 20, { kind = "toggle", order = 20, label = "Show where Auctionator's price is from",
-    tip = "While feed prices are shared with Auctionator (Data, above): a grey note under Auctionator's own tooltip lines, with the time. "
+    tip = "While feed prices are shared with Auctionator and Price data is Umbral Market (Data, above): a grey note under Auctionator's own tooltip lines, with the time. "
       .. "\"from PriceHistory's feed\" for a price copied from the feed's scan, \"from Auctionator\" for one Auctionator read itself. "
       .. "Needs the prices in item tooltips, above.",
     get = function() return UI.Opt("tipSource") and true or false end, set = function(v) UI.SetOpt("tipSource", v and true or nil) end })

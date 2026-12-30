@@ -1300,12 +1300,12 @@ local function shareTests()
   check((why() or ""):find("over 3 hours old", 1, true) ~= nil, "a scan over 3 hours old isn't copied")
   at(1800)
   SlashCmdList.PRICEHISTORY("source auctionator")
+  check((why() or ""):find("price data setting", 1, true) ~= nil, "switching the price data to your Auctionator scans says why nothing is copied")
   S.Run()
   check((why() or ""):find("price data setting", 1, true) ~= nil, "nothing is copied while the Umbral source is off")
-  SlashCmdList.PRICEHISTORY("source external")
   local setPrice = adb.SetPrice
   adb.SetPrice = nil
-  S.Run()
+  SlashCmdList.PRICEHISTORY("source external") -- back on the feed a pass starts by itself
   check(why() == "Auctionator's price database isn't loaded", "an Auctionator without SetPrice is left alone")
   adb.SetPrice = setPrice
   check(AUC.setPrice == 0 and nkeys(adb.db) == 1 and ns.SharedDays() == nil, "none of those wrote to Auctionator or marked a day")
@@ -1351,9 +1351,10 @@ local function shareTests()
   end
   local function marketLatest() ns.Market.Invalidate(); ns.Market.Ideas(function() end); RunTimers(); return ns.Market.latest end
   local extDream, extFresh, extLatest = sig("13463"), sig(fresh), marketLatest()
-  SlashCmdList.PRICEHISTORY("source auctionator")
+  -- The option itself, not the slash command: with sharing on, switching back to the feed would start a pass.
+  DBo.opts.source = "auctionator"
   local aucDream, aucFresh, aucLatest = sig("13463"), sig(fresh), marketLatest()
-  SlashCmdList.PRICEHISTORY("source external")
+  DBo.opts.source = "external"
   DBo.lastSync[ns.RealmKey()] = 0
   ns.Sync(); RunTimers()
   local archived = ns.ArchiveCount()
@@ -1678,6 +1679,46 @@ local function shareTests()
   end
   check(nkeys(DBo.own[realm]) == 3 and DBo.own[realm][older] == nil, "that reading is forgotten, and the copies still aren't noted as own readings")
   check(tipLine(tonumber(fresh)) == readLine, "the tooltip line stays after the pass")
+  -- Only while the price data is the feed. On "Your Auctionator scans" the feature rests: nothing
+  -- is copied and no note shows; back on the feed a pass runs and the notes return.
+  do
+    local feedLine = "from PriceHistory's feed, today " .. date("%H:%M", scanned)
+    AUC.setPrice = 0
+    check(ns.SetSource("auctionator") and not ns.UseFeed(), "the price data setting is switched to your Auctionator scans")
+    RunTimers()
+    check(not S.Running() and AUC.setPrice == 0 and why() == "the price data setting is on your Auctionator scans",
+      "on Auctionator scans: nothing is copied, and the result says why")
+    check(S.Source(nil, tonumber(fresh)) == nil and S.Source(nil, tonumber(older)) == nil and S.ReadAt(nil, tonumber(fresh)) == nil
+      and tipLine(tonumber(fresh)) == nil and tipLine(tonumber(older)) == nil, "and the tooltip has no source note")
+    do
+      local said
+      SlashCmdList.PRICEHISTORY("settings")
+      for _, l in ipairs(UI.settingsPane.lines) do
+        if l:find("nothing was copied: the price data setting is on your Auctionator scans", 1, true) then said = l end
+      end
+      SlashCmdList.PRICEHISTORY("flips")
+      print("    " .. tostring(said))
+      check(said ~= nil, "the settings page says so")
+    end
+    check(S.Run() == false and AUC.setPrice == 0, "a pass doesn't start there")
+    check(DBo.own[realm][fresh] == scanned + 900, "Auctionator's own readings stay noted meanwhile")
+    check(ns.SetSource("external") and ns.UseFeed(), "and back to the feed")
+    RunTimers()
+    check(why() == nil and S.Last().kept == 3 and AUC.setPrice == expect + perN - 3, "back on the feed a pass copies again, leaving the same three alone")
+    check(tipLine(tonumber(fresh)) == readLine and tipLine(tonumber(older)) == feedLine, "and the notes are back")
+    -- Switched while a pass is running: it stops there.
+    AUC.setPrice = 0
+    S.Run() -- the first chunk runs at once, the rest on the ticker
+    local first = AUC.setPrice
+    DBo.opts.source = "auctionator"
+    RunTimers()
+    check(first > 0 and AUC.setPrice == first and not S.Running() and why() == "the price data setting is on your Auctionator scans",
+      "a pass that is running when the setting is switched stops at once (" .. first .. " prices in)")
+    DBo.opts.source = "external"
+    S.Run(); RunTimers()
+    check(why() == nil and S.Last().kept == 3, "and the next pass on the feed is whole again")
+    AUC.setPrice = expect + perN - 3
+  end
   toggle, line = settingsLines()
   print("    " .. tostring(line))
   check(line ~= nil and line:find("; 3 left alone, read by Auctionator since", 1, true) ~= nil, "the settings page counts the ones left alone")
