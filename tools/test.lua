@@ -1690,15 +1690,30 @@ local function shareTests()
       "on Auctionator scans: nothing is copied, and the result says why")
     check(S.Source(nil, tonumber(fresh)) == nil and S.Source(nil, tonumber(older)) == nil and S.ReadAt(nil, tonumber(fresh)) == nil
       and tipLine(tonumber(fresh)) == nil and tipLine(tonumber(older)) == nil, "and the tooltip has no source note")
+    -- The two checkboxes of a setting: the share box and the tooltip note's.
+    local function boxes()
+      local share, note
+      for _, c in ipairs(UI.settingsPane.controls) do
+        if c.def == shareDef then share = c end
+        if c.def.section == "Tooltips" and c.def.order == 20 then note = c end
+      end
+      return share, note
+    end
     do
       local said
       SlashCmdList.PRICEHISTORY("settings")
       for _, l in ipairs(UI.settingsPane.lines) do
         if l:find("nothing was copied: the price data setting is on your Auctionator scans", 1, true) then said = l end
       end
-      SlashCmdList.PRICEHISTORY("flips")
       print("    " .. tostring(said))
       check(said ~= nil, "the settings page says so")
+      local share, note = boxes()
+      check(share ~= nil and note ~= nil and share.off == true and note.off == true, "and greys out the share box and the tooltip note's box")
+      check(share.tip:find("^Not in use while Price data is on your Auctionator scans%.\n\nCopies the feed's") ~= nil
+        and note.tip:find("^Not in use while Price data is on your Auctionator scans%.") ~= nil, "their tooltips start with why")
+      share.scripts.OnClick(share); note.scripts.OnClick(note)
+      check(S.On() and DBo.opts.tipSource == true and shareDef.get() == true, "a greyed-out box doesn't change on a click, and still shows what is saved")
+      SlashCmdList.PRICEHISTORY("flips")
     end
     check(S.Run() == false and AUC.setPrice == 0, "a pass doesn't start there")
     check(DBo.own[realm][fresh] == scanned + 900, "Auctionator's own readings stay noted meanwhile")
@@ -1706,6 +1721,18 @@ local function shareTests()
     RunTimers()
     check(why() == nil and S.Last().kept == 3 and AUC.setPrice == expect + perN - 3, "back on the feed a pass copies again, leaving the same three alone")
     check(tipLine(tonumber(fresh)) == readLine and tipLine(tonumber(older)) == feedLine, "and the notes are back")
+    do
+      SlashCmdList.PRICEHISTORY("settings")
+      local share, note = boxes()
+      check(share.off == false and note.off == false and share.tip:find("^Copies the feed's") ~= nil, "and both boxes are live again")
+      DBo.opts.tooltip = false
+      UI.settingsPane:Update()
+      check(note.off == true and share.off == false and note.tip:find("^Not in use: prices in item tooltips are off") ~= nil,
+        "the note's box is also greyed out while prices in item tooltips are off")
+      DBo.opts.tooltip = true
+      UI.settingsPane:Update()
+      SlashCmdList.PRICEHISTORY("flips")
+    end
     -- Switched while a pass is running: it stops there.
     AUC.setPrice = 0
     S.Run() -- the first chunk runs at once, the rest on the ticker

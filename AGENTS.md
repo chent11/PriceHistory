@@ -48,7 +48,7 @@ The interface is one app frame (`UI.app`) that moves between three hosts: the st
 To add a feature, register it instead of editing the shell:
 - a list: `UI.RegisterView{ id, label, icon, order, fetch, filters, actions, tip, rowTip, empty, badge }` (fields are documented in `UI\Core.lua`). Rows are items by `key`; a row without a key is a recipe row (`recipe`, `nameText`, `iconTex`, `title`), opened with `UI.SelectRecipe`
 - an item page tab: `UI.RegisterDetailTab{ id, label, order, build, shown }`; sheet tabs fill a `UI.Sheet` with `Heading`, `Row`, `Text` and `Meter`
-- a setting: `UI.RegisterSetting{ section, sectionOrder, kind, label, get, set, choices, run, text }`
+- a setting: `UI.RegisterSetting{ section, sectionOrder, kind, label, get, set, choices, run, text, enabled }` (`enabled()` returning `false, why` greys a toggle out)
 
 Recipes come from `DataExtra.lua`: `taught` lists the items that teach a recipe; `recipe` is Umbral's recipe number, not an item. Enchants have no `product`.
 

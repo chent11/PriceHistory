@@ -53,8 +53,14 @@ Reg("Data", 10, { kind = "button", order = 50, label = "Archive Auctionator data
   end })
 -- Sharing with Auctionator (Share.lua): off by default, switched on per realm and faction.
 -- Share.lua is a newer .toc entry, which a running client only loads after a full restart.
+-- Greyed out while Price data is on your Auctionator scans: the feature rests then.
+local function OnFeed()
+  if ns.Extra and ns.Extra.Active and ns.Extra.Active() then return true end
+  return false, "Not in use while Price data is on your Auctionator scans."
+end
 if ns.Share then
   Reg("Data", 10, { kind = "toggle", order = 60, label = "Share feed prices with Auctionator (this realm and faction)",
+    enabled = OnFeed,
     tip = "Copies the feed's lowest buyouts into Auctionator's price database at login and after a reload: every plain item, and "
       .. "random-suffix gear by suffix. Auctionator, and addons that take their prices from it, then have current prices without a scan.\n\n"
       .. "Newest wins: an item Auctionator read itself after the feed's scan (a search, a scan, the selling tab) keeps that price, "
@@ -92,6 +98,13 @@ Reg("Tooltips", 20, { kind = "toggle", order = 10, label = "Show prices in item 
 -- Off by default: only of use with feed prices shared into Auctionator (Data, above).
 if ns.Share then
   Reg("Tooltips", 20, { kind = "toggle", order = 20, label = "Show where Auctionator's price is from",
+    enabled = function()
+      local on, why = OnFeed()
+      if not on then return false, why end
+      if not ns.Share.On() then return false, "Not in use: feed prices aren't shared with Auctionator (Data, above)." end
+      if not UI.Opt("tooltip") then return false, "Not in use: prices in item tooltips are off (above)." end
+      return true
+    end,
     tip = "While feed prices are shared with Auctionator and Price data is Umbral Market (Data, above): a grey note under Auctionator's own tooltip lines, with the time. "
       .. "\"from PriceHistory's feed\" for a price copied from the feed's scan, \"from Auctionator\" for one Auctionator read itself. "
       .. "Needs the prices in item tooltips, above.",
@@ -187,7 +200,7 @@ function UI.BuildSettings(page)
     end
     local c
     if def.kind == "toggle" then
-      c = UI.Checkbox(child, def.label, def.get, function(v) def.set(v); UI.Refresh() end, def.tip, 540)
+      c = UI.Checkbox(child, def.label, def.get, function(v) def.set(v); UI.Refresh() end, def.tip, 540, def.enabled)
       c:SetPoint("TOPLEFT", 4, -y); y = y + 22
     elseif def.kind == "choice" then
       local l = UI.Text(child, "GameFontHighlightSmall", "LEFT")

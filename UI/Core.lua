@@ -104,6 +104,7 @@ end
 -- Setting: one control on the settings page.
 --   section, order, kind = "toggle" | "choice" | "button" | "info"
 --   label, tip, get(), set(v), choices() -> { {value, text} }, run(), text() for info lines
+--   enabled() -> false, why       a toggle that is greyed out for now, why leading its tooltip
 UI.settings = {}
 function UI.RegisterSetting(def)
   def.order = def.order or 100

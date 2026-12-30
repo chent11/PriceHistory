@@ -157,8 +157,9 @@ function UI.Segmented(parent, items, h, onSelect)
   return f
 end
 
--- Checkbox with a label. get() -> bool, set(bool).
-function UI.Checkbox(parent, label, get, set, tip, w)
+-- Checkbox with a label. get() -> bool, set(bool). enabled() -> false, why: greyed out and not
+-- clickable, with why leading its tooltip; the tick still shows what is saved.
+function UI.Checkbox(parent, label, get, set, tip, w, enabled)
   local b = CreateFrame("Button", nil, parent)
   b:SetSize(w or 220, 20)
   local box = UI.Panel(b, C.field, true)
@@ -172,8 +173,22 @@ function UI.Checkbox(parent, label, get, set, tip, w)
   local hl = UI.Solid(b, "HIGHLIGHT", C.hover); hl:SetAllPoints()
   b.tip = tip
   HookTip(b)
-  function b:Update() self.check:SetShown(get() and true or false) end
-  b:SetScript("OnClick", function(self) set(not get()); self:Update() end)
+  function b:Update()
+    self.check:SetShown(get() and true or false)
+    local on, why = true, nil
+    if enabled then on, why = enabled() end
+    on = on and true or false
+    self.off = not on
+    local grey = on and 1 or 0.45
+    self.text:SetTextColor(grey, grey, grey)
+    self.check:SetDesaturated(not on); self.check:SetAlpha(on and 1 or 0.4)
+    hl:SetAlpha(on and 1 or 0)
+    if on or not why then self.tip = tip else self.tip = why .. (tip and ("\n\n" .. tip) or "") end
+  end
+  b:SetScript("OnClick", function(self)
+    if self.off then return end
+    set(not get()); self:Update()
+  end)
   b:Update()
   return b
 end
