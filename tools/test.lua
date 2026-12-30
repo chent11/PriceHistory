@@ -201,6 +201,14 @@ Auctionator = {
     if available ~= nil then p.a[day] = math.max(p.a[day] or 0, available) end
     if AUC.vanish then self.db = nil end
   end },
+  -- The tooltip's "Auction" line, as Source/Tooltips/Main.lua adds it. AUC.noAuctionTips: the
+  -- player switched Auctionator's auction tooltips off.
+  Config = { Options = { AUCTION_TOOLTIPS = "auction_tooltips" }, Get = function(o) return o == "auction_tooltips" and not AUC.noAuctionTips end },
+  Tooltip = { AddAuctionTip = function(tt, price, countString, cannotAuction)
+    if cannotAuction then return end
+    if not Auctionator.Config.Get(Auctionator.Config.Options.AUCTION_TOOLTIPS) then return end
+    tt:AddDoubleLine("Auction" .. (countString or ""), price and (price .. "c") or "unknown")
+  end },
   Tabs = { State = { knownTabs = {} }, Register = function(d) table.insert(AUC.tabs, d) end },
   API = { v1 = {
     MultiSearchExact = function(_, terms) AUC.searches[#AUC.searches + 1] = terms[1] end,
@@ -1604,11 +1612,17 @@ local function shareTests()
   local own = DBo.own[realm]
   check(nkeys(own) == 4 and own[fresh] == scanned + 900 and own[suffixKey] == scanned + 900 and own[suffixBase] == scanned + 900 and own[older] == scanned - 600,
     "while sharing is on, the time of each of Auctionator's own readings is noted")
-  -- The tooltip says where Auctionator's price is from in a grey note under Auctionator's own lines
-  -- and above the Price History block, with the time and no price: its own reading, or the feed.
-  local function tipLine(id)
+  -- The tooltip says where Auctionator's price is from in a grey note right under Auctionator's
+  -- Auction line, with no price: its own reading, or the feed. The tooltip is built as in game: the
+  -- game's lines, Auctionator's Auction line, the lines of other addons (between), then our block.
+  local function tipLine(id, between, cannotAuction)
     local found, pos
-    GameTooltip.lines = { "Item", "Auction  ||  7s 77c" } -- the game's and Auctionator's lines come first
+    local d = adb.db[tostring(id)]
+    GameTooltip.lines, GameTooltip.rgb = { "Item" }, {}
+    GameTooltip.link = "item:" .. id
+    Auctionator.Tooltip.AddAuctionTip(GameTooltip, d and d.m, "", cannotAuction or false)
+    GameTooltip.link = nil
+    for _, l in ipairs(between or {}) do GameTooltip:AddLine(l) end
     tooltipCB(GameTooltip, { id = id })
     for i, l in ipairs(GameTooltip.lines) do
       if l:find("^from ") then found, pos = l, i end
@@ -1634,6 +1648,22 @@ local function shareTests()
       "the note sits right under Auctionator's lines, above the Price History block")
     check(c ~= nil and c[1] == c[2] and c[2] == c[3] and c[1] < 0.8, "the note is grey, not a label of the block")
     check(not table.concat(tl, "\n", 5):find("Auctionator", 1, true), "the Price History block itself no longer names Auctionator")
+  end
+  do
+    -- Another addon's block between Auctionator's lines and ours, as Mastercraft's is in game.
+    local line, pos = tipLine(tonumber(fresh), { "Mastercraft", "Pays 22c more than vendoring." })
+    local tl = GameTooltip.lines
+    print("    " .. table.concat(tl, " / ", 1, 7))
+    check(line == readLine and pos == 3 and tl[2]:find("^Auction") ~= nil and tl[4] == "Mastercraft" and tl[6] == " "
+      and tl[7]:find("Price History|r  ||  per unit", 1, true) ~= nil, "lines other addons add stay below the note: it keeps to Auctionator's Auction line")
+    AUC.noAuctionTips = true
+    check(tipLine(tonumber(fresh)) == nil and GameTooltip.lines[2] == " ", "no note when Auctionator's auction line is switched off")
+    AUC.noAuctionTips = nil
+    check(tipLine(tonumber(fresh), nil, true) == nil, "nor for an item Auctionator shows no auction price for")
+    GameTooltip.GetItem = function() error("no item") end
+    local quiet = pcall(Auctionator.Tooltip.AddAuctionTip, GameTooltip, 777, "", false)
+    GameTooltip.GetItem = nil
+    check(quiet, "a failure in the note never reaches Auctionator")
   end
   -- A price that is neither a reading after the scan nor a copy made since: Auctionator's own when
   -- it last recorded the item on a day without copies, and not said when that day has copies.

@@ -47,6 +47,38 @@ local function OwnLink(link, id)
   return GetItemInfo and select(2, GetItemInfo(id)) or nil
 end
 
+-- With feed prices shared into Auctionator, and the setting for it on (off by default): a grey note
+-- saying where the price Auctionator shows is from, its own reading or the feed's scan. No time for
+-- the feed: it's the scan our own header shows.
+local GREY = { 0.65, 0.65, 0.65 }
+local function SourceNote(tt, link, id)
+  local DB = ns.GetDB()
+  if not (DB and DB.opts.tooltip and DB.opts.tipSource and ns.Share and ns.Share.Source) then return end
+  local src, at, day = ns.Share.Source(link, id)
+  if not src then return end
+  tt:AddLine(src == "feed" and "from PriceHistory's feed" or ("from Auctionator, " .. ns.When(at, day)), GREY[1], GREY[2], GREY[3])
+  BodyFont(tt, tt.NumLines and tt:NumLines() or 1)
+end
+
+-- The note goes directly under Auctionator's "Auction" line: a hook that runs right after Auctionator
+-- adds that line, so the lines other addons add later (Mastercraft's block) can't come between.
+-- hooked stays false without Auctionator or when its function is gone; the note then leads our block.
+local hooked = false
+local function HookAuctionLine()
+  local T = Auctionator and Auctionator.Tooltip
+  if hooked or type(T) ~= "table" or type(T.AddAuctionTip) ~= "function" then return end
+  hooked = pcall(hooksecurefunc, T, "AddAuctionTip", function(tt, price, _, cannotAuction)
+    pcall(function() -- never raise into Auctionator
+      if price == nil or cannotAuction then return end -- no price shown, or no line at all
+      if tt ~= GameTooltip and tt ~= ItemRefTooltip then return end
+      local C = Auctionator.Config
+      if type(C) == "table" and C.Get and C.Options and not C.Get(C.Options.AUCTION_TOOLTIPS) then return end
+      local _, link = tt:GetItem()
+      if link then SourceNote(tt, link) end
+    end)
+  end)
+end
+
 local function AddInfo(tt, link, id)
   local DB = ns.GetDB()
   if not (DB and DB.opts.tooltip) then return end
@@ -60,23 +92,15 @@ local function AddInfo(tt, link, id)
   local last = sum.last
   local first = (tt.NumLines and tt:NumLines() or 0) + 1
   -- Labels in the game's yellow and values in white, like Auctionator's Vendor and Auction lines.
-  local L, W, N = { 1, 0.82, 0 }, { 1, 1, 1 }, { 0.65, 0.65, 0.65 }
+  local L, W, N = { 1, 0.82, 0 }, { 1, 1, 1 }, GREY
   local function row(l, r, rc)
     rc = rc or W
     tt:AddDoubleLine(l, r, L[1], L[2], L[3], rc[1], rc[2], rc[3])
   end
   local function note(text, c) c = c or N; tt:AddLine(text, c[1], c[2], c[3], true) end
-  -- With feed prices shared into Auctionator, and the setting for it on (off by default): a grey
-  -- note under Auctionator's own lines, which come just before ours, saying where the price it shows
-  -- is from: its own reading, or the feed's scan. Above our block, so it isn't taken for where our
-  -- prices come from.
-  if DB.opts.tipSource and ns.Share and ns.Share.Source then
-    local src, at, day = ns.Share.Source(link, id)
-    if src then
-      -- No time for the feed: it's the scan our own header shows two lines down.
-      tt:AddLine(src == "feed" and "from PriceHistory's feed" or ("from Auctionator, " .. ns.When(at, day)), N[1], N[2], N[3])
-    end
-  end
+  -- Only when the note couldn't be hooked under Auctionator's own line: above our block, so it
+  -- isn't taken for where our prices come from.
+  if not hooked then SourceNote(tt, link, id) end
   tt:AddLine(" ")
   -- A feed price is outdated once the next scan should have reached this PC: the game reads the
   -- feed files only when the interface loads, so the newer prices wait for a reload.
@@ -145,4 +169,4 @@ local function HookTooltips()
   end
 end
 
-ns.On("READY", HookTooltips)
+ns.On("READY", function() HookTooltips(); HookAuctionLine() end)

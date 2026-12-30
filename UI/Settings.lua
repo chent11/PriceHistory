@@ -105,7 +105,7 @@ if ns.Share then
       if not UI.Opt("tooltip") then return false, "Not in use: prices in item tooltips are off (above)." end
       return true
     end,
-    tip = "While feed prices are shared with Auctionator and Price data is Umbral Market (Data, above): a grey note under Auctionator's own tooltip lines. "
+    tip = "While feed prices are shared with Auctionator and Price data is Umbral Market (Data, above): a grey note right under Auctionator's Auction line in the tooltip. "
       .. "\"from PriceHistory's feed\" for a price copied from the feed's scan, \"from Auctionator\" with the time for one Auctionator read itself. "
       .. "Needs the prices in item tooltips, above.",
     get = function() return UI.Opt("tipSource") and true or false end, set = function(v) UI.SetOpt("tipSource", v and true or nil) end })
