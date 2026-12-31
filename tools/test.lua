@@ -229,6 +229,15 @@ local function load(path)
 end
 local t0 = os.clock()
 load(DATA)
+-- Without the live feed, the prices are the seed Data.lua's, which end in December 2026. The clock then
+-- stands at noon on the day after its last one, so ranges like 7D find prices whenever the test runs.
+if not EXTRA then
+  local day0 = os.time({ year = 2020, month = 1, day = 1, hour = 0 }) -- as in PriceHistory.lua
+  local now = day0 + (PriceHistory_Data.base + PriceHistory_Data.n) * 86400 + 43200
+  time = function(t) return t and os.time(t) or now end
+  Auctionator.SavedState.TimeOfLastGetAllScan = now - 1800
+  print("clock set to " .. date("%d %b %Y %H:%M", now) .. ", the day after the seed's last prices")
+end
 for id, name in pairs(PriceHistory_Data.names) do NAMES[id] = name end
 if EXTRA then load(EXTRA); for id, name in pairs(PriceHistory_Extra.names or {}) do NAMES[id] = NAMES[id] or name end end
 print(string.format("data files loaded in %.2fs, Lua memory %.0f MB", os.clock() - t0, collectgarbage("count") / 1024))

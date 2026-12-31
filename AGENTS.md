@@ -100,6 +100,7 @@ Read a run's output with `gh run view <run id> --log` (`gh pr checks <PR>` lists
 
 CI has only the seed `Data.lua`: an old Auctionator snapshot, with no Umbral credit and no `DataExtra.lua`, because the live feed stays out of git. So:
 - The external (Umbral) source is off. Feed-only features (cross-house, TSM, crafting recipes, variants, hourly) show nothing or are skipped.
+- The clock is fixed at noon on the day after the seed's last prices, so the run doesn't depend on the date. In `tools/test.lua`, use `time()`, not `os.time()`, for the current time.
 - A check that needs feed data runs only when `EXTRA` (the optional third argument) is given, or when `ns.UseFeed()` is true, like the Crafting tab and header credit checks. When `EXTRA` is given, those checks must still fail if the data is missing.
 - Behaviour that depends on live prices is checked in the real client after the install (step 4). Say so in the PR.
 
