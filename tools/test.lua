@@ -1239,6 +1239,49 @@ do
   end
 end
 
+print("== PriceHistoryAPI: the usual price for other addons")
+check(type(PriceHistoryAPI.Usual) == "function", "PriceHistoryAPI offers Usual")
+check(PriceHistoryAPI.Usual(nil) == nil and PriceHistoryAPI.Usual(-1) == nil and PriceHistoryAPI.Usual("no item") == nil
+  and PriceHistoryAPI.Usual(987654321) == nil, "Usual gives nothing for no item and for one without prices")
+do
+  local s = ns.Series("13463")
+  local want, first = {}, ns.Today() - 21
+  for _, e in ipairs(s) do
+    if e.day > first and not e.odd then want[#want + 1] = e.thin and e.price or e.low end
+  end
+  local usual, days = PriceHistoryAPI.Usual(13463)
+  if #want >= 5 then
+    local lo, hi = math.huge, 0
+    for _, v in ipairs(want) do lo, hi = math.min(lo, v), math.max(hi, v) end
+    check(days == #want and usual == ns.Median(want), "Usual is the median of the last 21 days' cheapest buyouts")
+    check(usual >= lo and usual <= hi, "and lies between the cheapest and the dearest of them")
+    check(PriceHistoryAPI.Usual("13463") == usual, "Usual takes the item id as text too")
+    print("  Dreamfoil: usually", g(usual), "over", days, "days")
+  else
+    check(usual == nil, "Usual gives nothing with fewer than 5 days of prices")
+  end
+  -- a few days only: nothing
+  local real = ns.Series
+  ns.Series = function() local t = {} for i = 1, 4 do t[i] = { day = ns.Today() - i, low = 100, price = 110 } end return t end
+  check(PriceHistoryAPI.Usual(13463) == nil, "four days are too few for a usual price")
+  -- odd days are left out, thin days count at the day's market price, old days do not count
+  ns.Series = function()
+    local today = ns.Today()
+    return {
+      { day = today - 30, low = 9000, price = 9000 }, -- too old
+      { day = today - 6, low = 100, price = 100 },
+      { day = today - 5, low = 120, price = 130 },
+      { day = today - 4, low = 10, price = 140, thin = true }, -- counts as 140
+      { day = today - 3, low = 5000, price = 5000, odd = "high" }, -- left out
+      { day = today - 2, low = 110, price = 115 },
+      { day = today - 1, low = 150, price = 150 },
+    }
+  end
+  local u, n = PriceHistoryAPI.Usual(13463)
+  check(u == 120 and n == 5, "Usual leaves out outlier and old days and takes a thin day at its market price")
+  ns.Series = real
+end
+
 print("== Auctionator mode hides external data")
 SlashCmdList.PRICEHISTORY("source auctionator")
 check(PriceHistoryAPI.Sales(13463) == nil and PriceHistoryAPI.Credit() == nil,

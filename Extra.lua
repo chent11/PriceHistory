@@ -388,18 +388,40 @@ E.base, E.n = X.base, X.n
 
 -- For other addons -------------------------------------------------------------
 -- The one global this file leaves behind: the rest of the addon is private to its own files.
--- CraftFlip ranks crafts by how fast the product sells.
+-- CraftFlip ranks crafts by how fast the product sells, and judges an undercut auction against
+-- the item's usual price.
 --   PriceHistoryAPI.Sales(itemID)  how many sell a day across the region and the share of auctions
 --                                  that sell (0 to 1): TSM's region sales, as E.TSM gives them.
 --                                  Nothing when the feed has no figure for the item, or while the
 --                                  price data is your Auctionator scans (E.Active).
---   PriceHistoryAPI.Credit()       the credit line to show wherever those figures appear
---                                  ("Data by Umbral Market ..."), or nil when Sales gives nothing.
+--   PriceHistoryAPI.Usual(itemID)  the item's usual price, and how many days it rests on: the
+--                                  median of the daily cheapest buyouts of the last 21 days
+--                                  (the day's market price instead where the cheapest was a
+--                                  few odd units; days flagged as outliers are left out).
+--                                  From the price data in use, the feed's or your Auctionator
+--                                  scans. Nothing with fewer than 5 days.
+--   PriceHistoryAPI.Credit()       the credit line to show wherever the feed's figures appear
+--                                  ("Data by Umbral Market ..."), or nil while the price data
+--                                  is your Auctionator scans.
 PriceHistoryAPI = type(PriceHistoryAPI) == "table" and PriceHistoryAPI or {}
 
 function PriceHistoryAPI.Sales(id)
   local t = E.TSM(tonumber(id))
   if t then return t.sold, t.rate end
+end
+
+local USUAL_DAYS, USUAL_MIN = 21, 5
+function PriceHistoryAPI.Usual(id)
+  id = tonumber(id)
+  if not id or id <= 0 or not ns.Series then return end
+  local s, first, t = ns.Series(tostring(id)), ns.Today() - USUAL_DAYS, {}
+  for i = #s, 1, -1 do
+    local e = s[i]
+    if e.day <= first then break end
+    if not e.odd then t[#t + 1] = e.thin and e.price or e.low end
+  end
+  if #t < USUAL_MIN then return end
+  return ns.Median(t), #t
 end
 
 function PriceHistoryAPI.Credit()

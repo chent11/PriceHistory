@@ -176,7 +176,8 @@ Umbral Market's data is free on two conditions: credit "Data by Umbral Market" w
 Price History leaves one global, `PriceHistoryAPI`:
 
 - `PriceHistoryAPI.Sales(itemID)` returns how many of the item sell a day across the region and the share of its auctions that sell (0 to 1). It returns nothing when the feed has no figure, or while the price data is set to your Auctionator scans.
-- `PriceHistoryAPI.Credit()` returns the credit line ("Data by Umbral Market ..."). An addon that shows those figures must show it with them.
+- `PriceHistoryAPI.Usual(itemID)` returns the item's usual price and the number of days it rests on: the median of the daily cheapest buyouts of the last 21 days, from the price data in use. Outlier days are left out, and a day whose cheapest buyout was a few odd units counts at its market price. It returns nothing with fewer than 5 days.
+- `PriceHistoryAPI.Credit()` returns the credit line ("Data by Umbral Market ..."), or nothing while the price data is your Auctionator scans. An addon that shows the feed's figures must show it with them.
 
 ## Project layout
 
