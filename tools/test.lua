@@ -451,6 +451,48 @@ do
     "coin amounts are written like Auctionator's")
 end
 
+-- A recipe's tooltip: the game gives the link of the item the recipe makes (GetItem) with the
+-- recipe's own id. Our lines must be the recipe's, not the product's. Auctionator's key lookup is
+-- what follows the link, so it's mocked here: one key, the link's item id.
+print("== Item tooltip on a recipe (the tooltip's link is the product's)")
+do
+  local function block(link, id) -- our lines for a tooltip with this link and id
+    GameTooltip.lines, GameTooltip.link = {}, link
+    tooltipCB(GameTooltip, { id = id })
+    GameTooltip.link = nil
+    return table.concat(GameTooltip.lines, "\n")
+  end
+  local function linkOf(id) return "|cffffffff|Hitem:" .. id .. "::::::::60:::::|h[" .. (NAMES[id] or ("Item " .. id)) .. "]|h|r" end
+  local function priced(id) return ns.Summary(ns.Series(tostring(id))) ~= nil end
+  -- Any two priced items stand in for the pair; with the live feed, a real recipe and its product too.
+  local pairsToTry = { { 13463, 13468, "Dreamfoil's id with Black Lotus's link" } }
+  if EXTRA then
+    local found
+    for _, rc in ipairs(ns.Extra.Recipes()) do
+      local t = rc.taught and rc.taught[1]
+      if t and rc.product and priced(t) and priced(rc.product) then
+        local a, b = ns.Summary(ns.Series(tostring(t))).last.price, ns.Summary(ns.Series(tostring(rc.product))).last.price
+        if a ~= b then found = { t, rc.product, (NAMES[t] or t) .. " and the " .. (NAMES[rc.product] or rc.product) .. " it teaches" }; break end
+      end
+    end
+    check(found ~= nil, "the feed has a recipe item priced differently from its product")
+    pairsToTry[#pairsToTry + 1] = found
+  end
+  Auctionator.Utilities = { DBKeyFromLink = function(link, cb) cb({ (link:match("item:(%d+)")) }) end }
+  for _, p in ipairs(pairsToTry) do
+    local own, other, what = p[1], p[2], p[3]
+    if priced(own) and priced(other) then
+      local right, wrong, got = block(nil, own), block(linkOf(other), other), block(linkOf(other), own)
+      print("  " .. what .. ":", (got:match("\n([^\n]-  ||  [^\n]-Icon[^\n]*)") or "?"))
+      check(right ~= "" and right ~= wrong and got == right, "a recipe's tooltip shows the recipe's prices, not the product's (" .. what .. ")")
+      check(block(linkOf(own), own) == right, "an item's own link still gives its own prices (" .. what .. ")")
+    else
+      print("  (no prices for both of " .. what .. ")")
+    end
+  end
+  Auctionator.Utilities = nil
+end
+
 print("== Guild chat: !ph <item>")
 local gev
 for _, fr in ipairs(frames) do if fr.events and fr.events.CHAT_MSG_GUILD then gev = fr end end
