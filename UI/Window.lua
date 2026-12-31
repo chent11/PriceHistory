@@ -189,7 +189,7 @@ local function BuildRail()
   local line = UI.Divider(rail, true); line:SetPoint("TOPRIGHT"); line:SetPoint("BOTTOMRIGHT")
   local y = -6
   for _, v in ipairs(UI.views) do
-    local b = NavButton(rail, v.icon, v.label, v.tip)
+    local b = NavButton(rail, v.icon, v.label, type(v.tip) == "string" and v.tip or nil)
     b:SetPoint("TOPLEFT", 0, y); b:SetPoint("TOPRIGHT", -1, y)
     b.id = v.id
     b:SetScript("OnClick", function() UI.SetPage(v.id) end)
@@ -283,7 +283,7 @@ local function MakeRow(l)
     if not it then return end
     local v = UI.CurrentView()
     local function extra(tt)
-      if v and v.tip and UI.state.query == "" then v.tip(tt, it) end
+      if v and type(v.rowTip) == "function" and UI.state.query == "" then v.rowTip(tt, it) end
       tt:AddLine("Right-click for options", 0.5, 0.5, 0.5)
     end
     if it.key then return UI.ItemTip(self, it.key, extra) end
